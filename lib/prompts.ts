@@ -8,6 +8,16 @@ export type PromptMessage = {
 export const GATE_MAX_TOKENS = 300;
 export const GATE_TIMEOUT_MS = 15_000;
 
+export const PLAN_MAX_TOKENS = 300;
+export const PLAN_TIMEOUT_MS = 20_000;
+export const BUILD_MAX_TOKENS = 20_000;
+export const BUILD_TIMEOUT_MS = 90_000;
+export const REPAIR_MAX_TOKENS = 20_000;
+export const REPAIR_TIMEOUT_MS = 90_000;
+
+/** Size target given to the build model (static checks allow up to 80 KB). */
+export const BUILD_TARGET_KB = 60;
+
 export const MAX_TITLE_CHARS = 60;
 export const MAX_REASON_CHARS = 200;
 
@@ -215,4 +225,127 @@ export function parseGateResponse(
     ok: true,
     value: { verdict, title, reason, mergeInto: merge_into },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Ship pipeline prompts: plan, build, repair
+// ---------------------------------------------------------------------------
+
+export type FeatureSpec = {
+  title: string;
+  rawText?: string | null;
+};
+
+function featureBlock(feature: FeatureSpec): string {
+  const details = feature.rawText?.trim();
+  if (details && details !== feature.title) {
+    return `Feature: ${feature.title}\nOriginal suggestion: ${details}`;
+  }
+  return `Feature: ${feature.title}`;
+}
+
+const SHIP_APP_RULES = `The app is one self-contained HTML file: inline CSS and JavaScript only. It runs in a sandboxed iframe (sandbox="allow-scripts", no same-origin access) with a strict Content-Security-Policy that blocks all network access. Rules:
+- Keep all existing features working.
+- No external resources: no http:// or https:// URLs anywhere (not in src, href, CSS url(), imports, fetch, XMLHttpRequest, WebSocket or EventSource), no external scripts, stylesheets, fonts, images or libraries. Do not include SVG xmlns URLs.
+- Inline CSS and JavaScript only. data: URIs for images, fonts and media are allowed.
+- Keep touch support working (mouse and touch/pointer events) and make it work at any viewport size.
+- The HTML must be a single complete document (<!doctype html> ... </html>) under ${BUILD_TARGET_KB} KB.
+- Every inline <script> must be valid JavaScript (no syntax errors).`;
+
+export const PLAN_SYSTEM_PROMPT = `You are planning one small change to a single-file web app for Crowd Ship.
+
+${SHIP_APP_RULES}
+
+Given the current HTML and one feature request, write a short numbered plan of the exact change.
+Rules:
+- Numbered steps, concise, under 120 words total.
+- Plan only the requested feature; do not redesign unrelated parts.
+- Reply with ONLY the numbered plan: no HTML, no code blocks, no preamble, no closing notes.`;
+
+export const BUILD_SYSTEM_PROMPT = `You are building one feature into a single-file web app for Crowd Ship.
+
+${SHIP_APP_RULES}
+
+Return ONLY the complete updated HTML file.
+Rules:
+- Output the complete file from <!doctype html> to </html>. No markdown fences, no backticks, no commentary before or after.
+- Implement the requested feature and keep every existing feature working.
+- Keep the file under ${BUILD_TARGET_KB} KB.`;
+
+export const REPAIR_SYSTEM_PROMPT = `You are fixing a broken build of a single-file web app for Crowd Ship.
+
+${SHIP_APP_RULES}
+
+You are given the current HTML, the feature it is supposed to implement, and a list of errors (static check failures or runtime errors caught in the sandbox).
+Return ONLY the complete fixed HTML file.
+Rules:
+- Output the complete file from <!doctype html> to </html>. No markdown fences, no backticks, no commentary before or after.
+- Fix every listed error and keep the requested feature working, along with all existing features.
+- Keep the file under ${BUILD_TARGET_KB} KB.`;
+
+export function buildPlanMessages(input: {
+  html: string;
+  feature: FeatureSpec;
+}): PromptMessage[] {
+  return [
+    { role: "system", content: PLAN_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: `${featureBlock(input.feature)}
+
+Current HTML:
+${input.html}
+
+Write the numbered plan for this feature.`,
+    },
+  ];
+}
+
+export function buildBuildMessages(input: {
+  html: string;
+  plan: string;
+  feature: FeatureSpec;
+}): PromptMessage[] {
+  const plan = input.plan.trim() || "(no plan provided; implement the feature directly)";
+  return [
+    { role: "system", content: BUILD_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: `${featureBlock(input.feature)}
+
+Plan:
+${plan}
+
+Current HTML:
+${input.html}
+
+Return the complete updated HTML file.`,
+    },
+  ];
+}
+
+export function buildRepairMessages(input: {
+  html: string;
+  errors: string[];
+  feature: FeatureSpec;
+}): PromptMessage[] {
+  const errorList =
+    input.errors.length > 0
+      ? input.errors.map((e, i) => `${i + 1}. ${e}`).join("\n")
+      : "1. Unknown runtime error";
+  return [
+    { role: "system", content: REPAIR_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: `${featureBlock(input.feature)}
+
+Errors to fix:
+${errorList}
+
+Current HTML:
+${input.html}
+
+Return the complete fixed HTML file.`,
+    },
+  ];
 }

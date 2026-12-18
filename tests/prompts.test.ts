@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildBuildMessages,
   buildGateMessages,
+  buildPlanMessages,
+  buildRepairMessages,
   cleanReason,
   cleanTitle,
   GateResultSchema,
   parseGateResponse,
   MAX_TITLE_CHARS,
+  PLAN_MAX_TOKENS,
+  BUILD_TIMEOUT_MS,
+  REPAIR_TIMEOUT_MS,
 } from "../lib/prompts";
 
 const TARGET_ID = "11111111-1111-4111-8111-111111111111";
@@ -254,5 +260,64 @@ describe("gate helpers", () => {
     expect(user).toContain("make snacks rain faster");
     expect(user).toContain(TARGET_ID);
     expect(user).toContain("Add a pause button");
+  });
+});
+
+describe("ship prompts", () => {
+  const html = "<!doctype html><html><body><p>old</p></body></html>";
+  const feature = {
+    title: "Make snacks fall faster",
+    rawText: "make the snacks fall faster when score is above 10",
+  };
+
+  it("exposes the spec timeouts and plan token limit", () => {
+    expect(PLAN_MAX_TOKENS).toBe(300);
+    expect(BUILD_TIMEOUT_MS).toBe(90_000);
+    expect(REPAIR_TIMEOUT_MS).toBe(90_000);
+  });
+
+  it("plan prompt asks for a short numbered plan under 120 words", () => {
+    const messages = buildPlanMessages({ html, feature });
+    expect(messages).toHaveLength(2);
+    expect(messages[0].role).toBe("system");
+    expect(messages[0].content).toMatch(/numbered/i);
+    expect(messages[0].content).toContain("120 words");
+    const user = messages[1].content;
+    expect(user).toContain(feature.title);
+    expect(user).toContain(feature.rawText);
+    expect(user).toContain(html);
+  });
+
+  it("build prompt demands only the complete HTML with the key constraints", () => {
+    const plan = "1. Lower the spawn interval.";
+    const messages = buildBuildMessages({ html, plan, feature });
+    expect(messages).toHaveLength(2);
+    const system = messages[0].content;
+    expect(system).toContain("ONLY the complete updated HTML file");
+    expect(system).toContain("60 KB");
+    expect(system).toContain("touch");
+    expect(system).toContain("http://");
+    expect(system).toContain("Keep all existing features working");
+    const user = messages[1].content;
+    expect(user).toContain(plan);
+    expect(user).toContain(html);
+    expect(user).toContain(feature.title);
+  });
+
+  it("repair prompt includes the candidate HTML and every error", () => {
+    const errors = [
+      "Inline script 1 does not parse: Unexpected token",
+      "Runtime error: undefined is not a function",
+    ];
+    const messages = buildRepairMessages({ html, errors, feature });
+    expect(messages).toHaveLength(2);
+    expect(messages[0].content).toContain("fixed HTML");
+    const user = messages[1].content;
+    expect(user).toContain(html);
+    expect(user).toContain(errors[0]);
+    expect(user).toContain(errors[1]);
+    expect(user).toContain("1. ");
+    expect(user).toContain("2. ");
+    expect(user).toContain(feature.title);
   });
 });

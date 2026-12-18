@@ -8,13 +8,14 @@ export type HostRoom = {
   title: string;
   seed: string;
   host_key_hash: string;
+  live_version: number;
 };
 
 /** Fetch a room including its host key hash (server only). */
 export async function getHostRoom(code: string): Promise<HostRoom | null> {
   const { data, error } = await getDb()
     .from("rooms")
-    .select("id, code, title, seed, host_key_hash")
+    .select("id, code, title, seed, host_key_hash, live_version")
     .eq("code", code)
     .maybeSingle();
   if (error) throw error;

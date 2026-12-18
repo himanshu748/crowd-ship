@@ -1,0 +1,39 @@
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { requireHost } from "@/lib/host-auth";
+import { normalizeRoomCode } from "@/lib/roomcode";
+
+export const dynamic = "force-dynamic";
+
+/** Host-only: fetch one version's HTML (used by the stage canary and Time Machine). */
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ code: string; n: string }> },
+) {
+  const { code: rawCode, n: rawN } = await params;
+  const code = normalizeRoomCode(rawCode);
+
+  const auth = await requireHost(request, code);
+  if (auth.error) return auth.error;
+  const room = auth.room;
+
+  const n = Number(rawN);
+  if (!Number.isInteger(n) || n < 0) {
+    return NextResponse.json({ error: "Invalid version number" }, { status: 400 });
+  }
+
+  const { data, error } = await getDb()
+    .from("versions")
+    .select("n, html, status, feature_id, created_at")
+    .eq("room_id", room.id)
+    .eq("n", n)
+    .maybeSingle();
+  if (error) {
+    return NextResponse.json({ error: "Database error" }, { status: 500 });
+  }
+  if (!data) {
+    return NextResponse.json({ error: "Version not found" }, { status: 404 });
+  }
+
+  return NextResponse.json(data);
+}
