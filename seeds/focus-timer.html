@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Focus Timer</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:radial-gradient(circle at 50% 30%,#1e2a4a,#0b0f1c 70%);color:#eef2ff;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;padding:20px;user-select:none}
+.card{width:min(420px,100%);text-align:center;display:flex;flex-direction:column;align-items:center;gap:26px}
+h1{font-size:16px;letter-spacing:.28em;text-transform:uppercase;opacity:.6;font-weight:600}
+.ring{position:relative;width:min(300px,72vw);aspect-ratio:1}
+svg{width:100%;height:100%;transform:rotate(-90deg)}
+.bg{stroke:#ffffff14}
+.fg{stroke:#7bd88f;stroke-linecap:round;transition:stroke-dashoffset .4s linear,stroke .3s}
+.time{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(48px,16vw,74px);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.status{font-size:14px;opacity:.6;margin-top:-12px}
+.btns{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+button{border:0;border-radius:999px;padding:13px 28px;font-size:16px;font-weight:700;cursor:pointer;transition:transform .1s,opacity .2s}
+button:active{transform:scale(.96)}
+.primary{background:#7bd88f;color:#06210f}
+.ghost{background:#ffffff14;color:#eef2ff}
+button:disabled{opacity:.35;cursor:default}
+.dots{display:flex;gap:8px}
+.dot{width:9px;height:9px;border-radius:50%;background:#ffffff26}
+.dot.done{background:#7bd88f}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>Focus Timer</h1>
+<div class="ring">
+<svg viewBox="0 0 200 200">
+<circle class="bg" cx="100" cy="100" r="88" fill="none" stroke-width="12"/>
+<circle class="fg" id="fg" cx="100" cy="100" r="88" fill="none" stroke-width="12" stroke-dasharray="552.92" stroke-dashoffset="0"/>
+</svg>
+<div class="time" id="time">25:00</div>
+</div>
+<div class="status" id="status">Ready to focus</div>
+<div class="btns">
+<button class="primary" id="toggle">Start</button>
+<button class="ghost" id="reset">Reset</button>
+</div>
+<div class="dots" id="dots"></div>
+</div>
+<script>
+(function(){
+var TOTAL=25*60;
+var CIRC=2*Math.PI*88;
+var remaining=TOTAL,running=false,endsAt=0,timer=null,rounds=0;
+var timeEl=document.getElementById("time"),statusEl=document.getElementById("status");
+var fg=document.getElementById("fg"),toggleBtn=document.getElementById("toggle"),resetBtn=document.getElementById("reset");
+var dotsEl=document.getElementById("dots");
+
+function render(){
+  var secs=Math.max(0,Math.ceil(remaining));
+  var mm=String(Math.floor(secs/60)).padStart(2,"0");
+  var ss=String(secs%60).padStart(2,"0");
+  timeEl.textContent=mm+":"+ss;
+  var frac=remaining/TOTAL;
+  fg.style.strokeDashoffset=String(CIRC*(1-frac));
+  fg.style.stroke=remaining<=60&&running?"#ff8a3d":"#7bd88f";
+  document.title=mm+":"+ss+" · Focus Timer";
+}
+
+function renderDots(){
+  dotsEl.innerHTML="";
+  for(var i=0;i<4;i++){
+    var d=document.createElement("div");
+    d.className="dot"+(i<rounds%4?" done":"");
+    dotsEl.appendChild(d);
+  }
+}
+
+function tick(){
+  remaining=(endsAt-Date.now())/1000;
+  if(remaining<=0){
+    remaining=0;
+    stop();
+    rounds++;
+    renderDots();
+    statusEl.textContent="Session complete! Take a break.";
+    if(window.navigator&&navigator.vibrate)navigator.vibrate([120,80,120]);
+    try{
+      var C=window.AudioContext||window.webkitAudioContext;
+      if(C){var ac=new C();var o=ac.createOscillator();var g=ac.createGain();o.frequency.value=660;g.gain.value=0.08;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+0.35);}
+    }catch(e){}
+  }
+  render();
+}
+
+function start(){
+  if(running)return;
+  running=true;
+  endsAt=Date.now()+remaining*1000;
+  timer=setInterval(tick,200);
+  toggleBtn.textContent="Pause";
+  statusEl.textContent="Focusing…";
+  render();
+}
+
+function stop(){
+  running=false;
+  if(timer){clearInterval(timer);timer=null;}
+  toggleBtn.textContent="Start";
+  statusEl.textContent=remaining===TOTAL?"Ready to focus":"Paused";
+}
+
+function toggle(){
+  if(running)stop();else{
+    if(remaining<=0)remaining=TOTAL;
+    start();
+  }
+}
+
+function reset(){
+  stop();
+  remaining=TOTAL;
+  statusEl.textContent="Ready to focus";
+  render();
+}
+
+toggleBtn.addEventListener("click",toggle);
+resetBtn.addEventListener("click",reset);
+document.addEventListener("keydown",function(e){
+  if(e.code==="Space"){e.preventDefault();toggle();}
+  if(e.key==="r"||e.key==="R")reset();
+});
+renderDots();
+render();
+})();
+</script>
+</body>
+</html>

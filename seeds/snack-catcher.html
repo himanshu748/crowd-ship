@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Snack Catcher</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#10131f;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none}
+#wrap{position:relative;width:100%;height:100%}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;top:14px;left:16px;color:#fff;font-weight:800;font-size:22px;text-shadow:0 2px 8px #0008;pointer-events:none}
+#lives{position:absolute;top:14px;right:16px;font-size:20px;pointer-events:none;letter-spacing:2px}
+#over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10131fd0;color:#fff;text-align:center}
+#over.hide{display:none}
+#over h1{font-size:32px}
+#over p{opacity:.8}
+button{border:0;border-radius:999px;padding:12px 28px;font-size:17px;font-weight:700;background:#ffcc4a;color:#241a00;cursor:pointer}
+button:active{transform:scale(.96)}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="c"></canvas>
+<div id="hud">Score <span id="score">0</span></div>
+<div id="lives">❤️❤️❤️</div>
+<div id="over" class="hide">
+<h1>Snack Catcher</h1>
+<p>Move the paddle to catch falling snacks!</p>
+<button id="start">Play</button>
+</div>
+</div>
+<script>
+(function(){
+var canvas=document.getElementById("c"),ctx=canvas.getContext("2d");
+var scoreEl=document.getElementById("score"),livesEl=document.getElementById("lives"),overEl=document.getElementById("over");
+var W=0,H=0,DPR=1;
+var paddle={x:0,y:0,w:110,h:16};
+var snacks=[],particles=[];
+var score=0,lives=3,running=false,last=0,spawnTimer=0,spawnEvery=650,speed=150,elapsed=0;
+var kinds=["🍩","🍕","🍪","🍓","🍔","🍦","🧁","🍟","🍎","🍫"];
+var colors=["#ffcc4a","#ff6b6b","#7bd88f","#5ab0ff","#c58cff"];
+
+function resize(){
+  DPR=Math.min(window.devicePixelRatio||1,2);
+  W=canvas.clientWidth;H=canvas.clientHeight;
+  canvas.width=Math.floor(W*DPR);canvas.height=Math.floor(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  paddle.w=Math.max(76,Math.min(130,W*0.24));
+  paddle.y=H-42;
+  if(!paddle.x)paddle.x=W/2;
+  paddle.x=Math.max(paddle.w/2,Math.min(W-paddle.w/2,paddle.x));
+}
+window.addEventListener("resize",resize);
+
+function movePaddle(clientX){
+  var r=canvas.getBoundingClientRect();
+  paddle.x=clientX-r.left;
+  paddle.x=Math.max(paddle.w/2,Math.min(W-paddle.w/2,paddle.x));
+}
+window.addEventListener("mousemove",function(e){movePaddle(e.clientX)});
+window.addEventListener("touchstart",function(e){if(e.touches[0])movePaddle(e.touches[0].clientX)},{passive:true});
+window.addEventListener("touchmove",function(e){if(e.touches[0]){movePaddle(e.touches[0].clientX);e.preventDefault()}},{passive:false});
+
+function spawn(){
+  var r=Math.random();
+  var bad=r<0.14;
+  var rad=bad?16:18+Math.random()*10;
+  snacks.push({
+    x:rad+20+Math.random()*(Math.max(1,W-rad*2-40)),
+    y:-rad-10,
+    vy:speed*(0.75+Math.random()*0.55),
+    vx:(Math.random()-0.5)*70,
+    r:rad,
+    bad:bad,
+    glyph:bad?"💣":kinds[Math.floor(Math.random()*kinds.length)],
+    rot:Math.random()*6
+  });
+}
+
+function burst(x,y,color){
+  for(var i=0;i<10;i++){
+    var a=Math.random()*Math.PI*2,s=60+Math.random()*180;
+    particles.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-60,life:0.6,max:0.6,color:color});
+  }
+}
+
+function update(dt){
+  elapsed+=dt;
+  speed=150+Math.min(360,elapsed*7)+Math.floor(score/5)*12;
+  spawnEvery=Math.max(210,650-Math.floor(score/4)*22);
+  spawnTimer-=dt*1000;
+  if(spawnTimer<=0){spawn();spawnTimer=spawnEvery;}
+  var py=paddle.y;
+  for(var i=snacks.length-1;i>=0;i--){
+    var s=snacks[i];
+    s.y+=s.vy*dt;
+    s.x+=s.vx*dt;
+    if(s.x<s.r){s.x=s.r;s.vx*=-1}
+    if(s.x>W-s.r){s.x=W-s.r;s.vx*=-1}
+    s.rot+=dt*2;
+    var caught=s.y+s.r>=py&&s.y-s.r<=py+paddle.h&&Math.abs(s.x-paddle.x)<=paddle.w/2+s.r*0.6;
+    if(caught){
+      snacks.splice(i,1);
+      if(s.bad){
+        lives--;
+        burst(s.x,s.y,"#ff6b6b");
+        updateLives();
+        if(lives<=0)gameOver();
+      }else{
+        score++;
+        scoreEl.textContent=score;
+        burst(s.x,s.y,"#ffcc4a");
+      }
+      continue;
+    }
+    if(s.y-s.r>H+20){
+      snacks.splice(i,1);
+      if(!s.bad){
+        lives--;
+        updateLives();
+        if(lives<=0)gameOver();
+      }
+    }
+  }
+  for(var j=particles.length-1;j>=0;j--){
+    var p=particles[j];
+    p.life-=dt;p.vy+=500*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
+    if(p.life<=0)particles.splice(j,1);
+  }
+}
+
+function draw(){
+  var g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,"#1a2240");g.addColorStop(1,"#0c0f1c");
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  for(var i=0;i<snacks.length;i++){
+    var s=snacks[i];
+    ctx.save();
+    ctx.translate(s.x,s.y);
+    ctx.rotate(Math.sin(s.rot)*0.25);
+    ctx.font=(s.r*1.8)+"px system-ui,Apple Color Emoji,Segoe UI Emoji,sans-serif";
+    ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.fillText(s.glyph,0,0);
+    ctx.restore();
+  }
+  for(var j=0;j<particles.length;j++){
+    var p=particles[j];
+    ctx.globalAlpha=Math.max(0,p.life/p.max);
+    ctx.fillStyle=p.color;
+    ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,7);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  var px=paddle.x-paddle.w/2;
+  var pg=ctx.createLinearGradient(px,0,px+paddle.w,0);
+  pg.addColorStop(0,"#ffcc4a");pg.addColorStop(1,"#ff8a3d");
+  ctx.fillStyle=pg;
+  roundRect(px,paddle.y,paddle.w,paddle.h,paddle.h/2);
+  ctx.fill();
+  ctx.fillStyle="#fff5";
+  roundRect(px+8,paddle.y+3,paddle.w-16,4,2);ctx.fill();
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+function updateLives(){
+  livesEl.textContent=lives>0?new Array(lives+1).join("❤️"):"💔";
+}
+
+function loop(t){
+  if(!running)return;
+  if(!last)last=t;
+  var dt=Math.min(0.033,(t-last)/1000);
+  last=t;
+  update(dt);draw();
+  requestAnimationFrame(loop);
+}
+
+function start(){
+  resize();
+  score=0;lives=3;elapsed=0;speed=150;spawnEvery=650;spawnTimer=0;
+  snacks=[];particles=[];
+  scoreEl.textContent="0";updateLives();
+  overEl.classList.add("hide");
+  running=true;last=0;
+  requestAnimationFrame(loop);
+}
+
+function gameOver(){
+  running=false;
+  overEl.querySelector("h1").textContent="You scored "+score+"!";
+  overEl.querySelector("p").textContent="Missed 3 snacks. Try again?";
+  overEl.querySelector("#start").textContent="Play again";
+  overEl.classList.remove("hide");
+}
+
+document.getElementById("start").addEventListener("click",start);
+resize();draw();
+})();
+</script>
+</body>
+</html>
