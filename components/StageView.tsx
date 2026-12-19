@@ -1,8 +1,11 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Canary from "@/components/Canary";
+import NumberTicker from "@/components/NumberTicker";
 import SandboxFrame from "@/components/SandboxFrame";
+import { Bolt, Check, Logo } from "@/components/Icons";
 import { useRoomState } from "@/components/useRoomState";
 import { getBrowserAppUrl } from "@/lib/app-url";
 import {
@@ -106,17 +109,17 @@ function stepIndex(stage: string | null): number {
 }
 
 const TURN_KIND_STYLES: Record<string, string> = {
-  gate: "bg-sky-500/15 text-sky-300 border-sky-400/30",
-  plan: "bg-violet-500/15 text-violet-300 border-violet-400/30",
-  build: "bg-amber-500/15 text-amber-300 border-amber-400/30",
-  repair: "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-400/30",
+  gate: "border-cool/35 bg-cool/10 text-cool",
+  plan: "border-ink/25 bg-ink/[0.06] text-ink/80",
+  build: "border-signal/45 bg-signal/10 text-signal",
+  repair: "border-alert/45 bg-alert/10 text-alert",
 };
 
 const VERSION_CHIP_STYLES: Record<string, string> = {
-  live: "border-emerald-400/50 bg-emerald-500/15 text-emerald-300",
-  candidate: "border-amber-400/40 bg-amber-500/10 text-amber-300",
-  failed: "border-red-400/30 bg-red-500/10 text-red-300",
-  retired: "border-white/15 bg-white/5 text-white/60",
+  live: "border-signal/60 bg-signal/15 text-signal",
+  candidate: "border-cool/40 bg-cool/10 text-cool",
+  failed: "border-alert/40 bg-alert/10 text-alert",
+  retired: "border-ink/15 bg-ink/[0.04] text-ink/60",
 };
 
 export default function StageView({ code }: { code: string }) {
@@ -573,9 +576,11 @@ export default function StageView({ code }: { code: string }) {
   if (error && !state) {
     return (
       <main className="flex flex-1 items-center justify-center p-8">
-        <div className="max-w-md rounded-2xl border border-red-400/30 bg-red-500/10 p-6 text-center">
-          <p className="text-lg font-bold text-red-300">Room not loaded</p>
-          <p className="mt-1 text-sm text-red-200/70">{error}</p>
+        <div className="max-w-md rounded-2xl border border-alert/30 bg-alert/10 p-6 text-center">
+          <p className="font-mono text-xs font-bold uppercase tracking-[0.25em] text-alert">
+            Signal lost
+          </p>
+          <p className="mt-2 text-sm text-ink/70">{error}</p>
         </div>
       </main>
     );
@@ -583,7 +588,8 @@ export default function StageView({ code }: { code: string }) {
   if (!state) {
     return (
       <main className="flex flex-1 items-center justify-center p-8">
-        <p className="animate-live-dot text-white/50">
+        <p className="font-mono text-xs uppercase tracking-[0.25em] text-ink/55">
+          <span className="cool-dot mr-2 inline-block h-1.5 w-1.5 rounded-full bg-cool" />
           Loading room {code}…
         </p>
       </main>
@@ -624,9 +630,10 @@ export default function StageView({ code }: { code: string }) {
   const qrSrc = joinUrl
     ? `/api/qr?text=${encodeURIComponent(joinUrl)}`
     : null;
+  const tpsGauge = liveTps != null ? Math.min(100, (liveTps / 220) * 100) : 0;
 
   return (
-    <main className="flex min-h-screen w-full flex-col gap-3 p-3 sm:gap-4 sm:p-4 lg:h-screen lg:min-h-0 lg:gap-4 lg:p-5">
+    <main className="flex min-h-screen w-full flex-col gap-3 p-3 sm:gap-3.5 sm:p-4 lg:h-screen lg:min-h-0 lg:gap-3 lg:p-4">
       {canary && (
         <Canary
           key={`${canary.n}-${canary.runId}`}
@@ -638,22 +645,28 @@ export default function StageView({ code }: { code: string }) {
         />
       )}
 
-      {/* ---- Top bar: title, QR, room code, viewer count ---- */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 lg:px-6">
-        <div className="min-w-0 flex-1 basis-full lg:basis-auto">
-          <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-amber-300/80">
-            Crowd Ship · Stage
-          </p>
-          <h1 className="truncate text-xl font-extrabold tracking-tight sm:text-2xl lg:text-3xl">
-            {state.room.title}
-          </h1>
+      {/* ---- Top bar: title, QR, huge room code, viewers ---- */}
+      <header className="panel flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-2xl px-4 py-3 lg:px-5">
+        <div className="flex min-w-0 flex-1 basis-full items-center gap-3 lg:basis-auto">
+          <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-signal/40 bg-signal/10 text-signal sm:flex">
+            <Logo className="h-6 w-6" />
+          </span>
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.28em] text-signal">
+              <span className="onair-dot h-1.5 w-1.5 rounded-full bg-signal" />
+              On air · Crowd Ship Stage
+            </p>
+            <h1 className="truncate font-display text-2xl leading-tight tracking-[-0.01em] sm:text-3xl">
+              {state.room.title}
+            </h1>
+          </div>
         </div>
 
         <a
           href={joinUrl ?? `/r/${state.room.code}`}
           target="_blank"
           rel="noreferrer"
-          className="group flex shrink-0 items-center gap-3"
+          className="group flex shrink-0 items-center gap-3 rounded-xl"
           title="Scan to join on your phone"
         >
           <span className="flex flex-col items-center">
@@ -664,74 +677,79 @@ export default function StageView({ code }: { code: string }) {
                 alt={`QR code to join room ${state.room.code}`}
                 width={64}
                 height={64}
-                className="h-14 w-14 rounded-lg bg-white p-1 lg:h-16 lg:w-16"
+                className="h-14 w-14 rounded-lg bg-ink p-1 transition-transform group-hover:scale-[1.03] lg:h-16 lg:w-16"
               />
             ) : (
-              <span className="h-14 w-14 animate-live-dot rounded-lg bg-white/10 lg:h-16 lg:w-16" />
+              <span className="h-14 w-14 animate-pulse rounded-lg bg-ink/10 lg:h-16 lg:w-16" />
             )}
-            <span className="mt-1 text-[10px] font-semibold uppercase tracking-widest text-white/40 group-hover:text-white/70">
+            <span className="mt-1 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-ink/55 group-hover:text-ink/80">
               Scan to join
             </span>
           </span>
         </a>
 
         <div className="shrink-0 text-center" aria-label="Room code">
-          <p className="bg-gradient-to-r from-amber-300 via-orange-400 to-fuchsia-400 bg-clip-text font-mono text-4xl font-black tracking-[0.12em] text-transparent sm:text-5xl lg:text-6xl">
+          <p className="font-mono text-4xl font-bold leading-none tracking-[0.12em] text-signal sm:text-5xl lg:text-6xl">
             {state.room.code}
           </p>
-          <p className="mt-0.5 hidden text-[10px] font-semibold uppercase tracking-[0.3em] text-white/35 lg:block">
-            join at /r/{state.room.code}
+          <p className="mt-1.5 hidden font-mono text-[9px] font-bold uppercase tracking-[0.28em] text-ink/50 lg:block">
+            Room code · /r/{state.room.code}
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2">
-          <span className="animate-live-dot h-2.5 w-2.5 rounded-full bg-emerald-400" />
-          <span className="font-mono text-lg font-bold tabular-nums text-emerald-300 lg:text-xl">
-            {state.viewers}
+        <div className="flex shrink-0 items-center gap-2 rounded-xl border border-cool/25 bg-cool/[0.06] px-3.5 py-2">
+          <span className="cool-dot h-2 w-2 rounded-full bg-cool" />
+          <span className="font-mono text-lg font-bold text-cool lg:text-xl">
+            <NumberTicker value={state.viewers} />
           </span>
-          <span className="text-xs font-semibold uppercase tracking-wider text-emerald-300/70">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-cool/70">
             watching
           </span>
         </div>
       </header>
 
       {/* ---- Main split: live app 60% / panels 40% ---- */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 sm:gap-4 lg:grid lg:grid-cols-[3fr_2fr]">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 sm:gap-3.5 lg:grid lg:grid-cols-[3fr_2fr]">
         {/* Live app frame */}
-        <section className="relative flex min-h-[430px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.05] to-transparent lg:min-h-0">
-          {/* "v12 live" badge */}
+        <section className="relative flex min-h-[430px] flex-col overflow-hidden rounded-2xl border border-ink/12 bg-black lg:min-h-0">
+          {/* Tally light */}
           <div
             key={flashOn ? `${state.live.n}-pop` : state.live.n}
-            className={`absolute right-3 top-3 z-10 flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-extrabold shadow-lg shadow-black/50 backdrop-blur ${
-              flashOn ? "animate-badge-pop" : ""
+            className={`absolute right-3 top-3 z-10 flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.16em] shadow-lg shadow-black/50 backdrop-blur ${
+              flashOn ? "motion-safe:animate-[live-badge-pop_1s_ease-out]" : ""
             } ${
               viewing
-                ? "border-white/15 bg-black/70 text-white/50"
-                : "border-emerald-400/40 bg-emerald-950/80 text-emerald-300"
+                ? "border-ink/20 bg-black/75 text-ink/60"
+                : "border-signal/50 bg-black/75 text-signal"
             }`}
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                viewing ? "bg-white/30" : "animate-live-dot bg-emerald-400"
+                viewing ? "bg-ink/35" : "onair-dot bg-signal"
               }`}
             />
-            v{viewing ? viewing.n : state.live.n}{" "}
-            {viewing ? "history" : "live"}
+            {viewing ? `REPLAY v${viewing.n}` : `LIVE v${state.live.n}`}
           </div>
 
           {/* Flash overlay when a new version goes live */}
-          {flashOn && (
-            <div
-              key={`flash-${flashId}`}
-              aria-hidden
-              className="animate-live-flash pointer-events-none absolute inset-0 z-20 rounded-2xl bg-gradient-to-t from-emerald-400/25 via-transparent to-amber-300/20"
-            />
-          )}
+          <AnimatePresence>
+            {flashOn && (
+              <motion.div
+                key={`flash-${flashId}`}
+                aria-hidden
+                initial={{ opacity: 0.9 }}
+                animate={{ opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 1.2, ease: "easeOut" }}
+                className="pointer-events-none absolute inset-0 z-20 bg-[radial-gradient(circle_at_50%_50%,rgba(255,91,31,0.35),transparent_70%)]"
+              />
+            )}
+          </AnimatePresence>
 
           {/* Time Machine viewing banner */}
           {viewing ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/20 bg-amber-500/10 px-4 py-2.5">
-              <p className="text-sm font-semibold text-amber-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cool/20 bg-cool/[0.07] px-4 py-2.5">
+              <p className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-cool">
                 Viewing v{viewing.n}
                 {viewedMeta?.feature_title
                   ? ` · ${viewedMeta.feature_title}`
@@ -745,7 +763,7 @@ export default function StageView({ code }: { code: string }) {
                   <button
                     type="button"
                     onClick={() => void rollbackTo(viewing.n)}
-                    className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-3 py-1.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/30"
+                    className="rounded-lg border border-signal/50 bg-signal/15 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-signal transition hover:bg-signal/25"
                   >
                     Roll back to v{viewing.n}
                   </button>
@@ -753,7 +771,7 @@ export default function StageView({ code }: { code: string }) {
                 <button
                   type="button"
                   onClick={() => setViewVersion(null)}
-                  className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20"
+                  className="rounded-lg border border-ink/20 bg-ink/[0.06] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-ink transition hover:bg-ink/10"
                 >
                   Back to live
                 </button>
@@ -769,26 +787,26 @@ export default function StageView({ code }: { code: string }) {
           />
 
           {viewError && (
-            <p className="border-t border-red-400/20 bg-red-500/10 px-4 py-2 text-xs font-semibold text-red-300">
+            <p className="border-t border-alert/20 bg-alert/10 px-4 py-2 font-mono text-[11px] text-alert">
               {viewError}
             </p>
           )}
           {notice && !viewing && (
-            <p className="absolute bottom-3 left-3 z-10 rounded-full border border-emerald-400/30 bg-emerald-950/85 px-3 py-1.5 text-xs font-bold text-emerald-300 backdrop-blur">
+            <p className="absolute bottom-3 left-3 z-10 rounded-lg border border-cool/35 bg-black/85 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-cool backdrop-blur">
               {notice}
             </p>
           )}
         </section>
 
         {/* Right column */}
-        <div className="flex min-h-0 flex-col gap-3 sm:gap-4 lg:grid lg:grid-rows-[minmax(0,11fr)_minmax(0,9fr)_minmax(0,9fr)]">
+        <div className="flex min-h-0 flex-col gap-3 sm:gap-3.5 lg:grid lg:grid-rows-[minmax(0,11fr)_minmax(0,9fr)_minmax(0,9fr)]">
           {/* (a) Queue + ship controls */}
-          <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-2.5">
-              <h2 className="text-xs font-bold uppercase tracking-[0.25em] text-white/50">
+          <section className="panel flex min-h-0 flex-col overflow-hidden rounded-2xl">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-ink/10 px-4 py-2.5">
+              <h2 className="font-mono text-[10px] font-bold uppercase tracking-[0.28em] text-ink/55">
                 Queue
               </h2>
-              <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-white/60">
+              <span className="rounded-md border border-ink/12 bg-ink/[0.04] px-2 py-0.5 font-mono text-[11px] font-bold text-ink/65">
                 {queued.length}
               </span>
             </div>
@@ -809,35 +827,36 @@ export default function StageView({ code }: { code: string }) {
                           ? `Ship "${topQueued.title}"`
                           : ""
                 }
-                className="rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 px-5 py-2.5 text-base font-extrabold text-slate-950 shadow-lg shadow-orange-500/20 transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                className="group inline-flex items-center gap-2 rounded-xl bg-signal px-5 py-2.5 font-mono text-sm font-bold uppercase tracking-[0.16em] text-black shadow-[0_12px_40px_-12px_rgba(255,91,31,0.8)] transition hover:brightness-110 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
               >
+                <Bolt className="h-4 w-4" />
                 {active
                   ? `${STAGE_LABELS[stage ?? ""] ?? "Working"}…`
-                  : "Ship ⚡"}
+                  : "Ship"}
               </button>
               <button
                 type="button"
                 onClick={() => void toggleAutoShip()}
                 disabled={!hostKey}
                 aria-pressed={state.room.auto_ship}
-                className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-bold transition disabled:opacity-40 ${
+                className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition disabled:opacity-40 ${
                   state.room.auto_ship
-                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
-                    : "border-white/15 bg-white/5 text-white/70"
+                    ? "border-cool/45 bg-cool/10 text-cool"
+                    : "border-ink/15 bg-ink/[0.03] text-ink/60 hover:border-ink/30"
                 }`}
               >
                 <span
                   className={`h-2 w-2 rounded-full ${
                     state.room.auto_ship
-                      ? "animate-live-dot bg-emerald-400"
-                      : "bg-white/30"
+                      ? "cool-dot bg-cool"
+                      : "bg-ink/30"
                   }`}
                 />
                 Auto-ship {state.room.auto_ship ? "ON" : "OFF"}
               </button>
               {topQueued && (
-                <p className="min-w-0 flex-1 basis-full truncate text-xs text-white/45 sm:basis-auto">
-                  Next up: <span className="text-white/80">{topQueued.title}</span>{" "}
+                <p className="min-w-0 flex-1 basis-full truncate text-xs text-ink/50 sm:basis-auto">
+                  Next up: <span className="text-ink/85">{topQueued.title}</span>{" "}
                   · {topQueued.votes} votes
                 </p>
               )}
@@ -845,8 +864,8 @@ export default function StageView({ code }: { code: string }) {
 
             <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-3">
               {!nexusReady && (
-                <div className="mb-3 rounded-xl border border-red-400/30 bg-red-500/10 px-3 py-2.5 text-xs leading-relaxed text-red-200">
-                  <strong className="font-bold text-red-300">
+                <div className="mb-3 rounded-xl border border-alert/35 bg-alert/10 px-3 py-2.5 text-xs leading-relaxed text-alert">
+                  <strong className="font-bold">
                     FIREWORKS_API_KEY is not configured.
                   </strong>{" "}
                   Add it to the environment (see .env.example) before the demo —
@@ -854,118 +873,156 @@ export default function StageView({ code }: { code: string }) {
                 </div>
               )}
               {!hostKey && (
-                <p className="mb-3 text-xs text-amber-300/80">
+                <p className="mb-3 font-mono text-[10px] leading-relaxed text-ink/55">
                   Read-only stage: host key not in this browser. Open the stage
                   right after creating the room to ship.
                 </p>
               )}
               {shipError && (
-                <div className="mb-3 rounded-xl border border-red-400/40 bg-red-500/15 px-3 py-2.5 text-xs font-semibold text-red-200">
+                <div className="mb-3 rounded-xl border border-alert/40 bg-alert/10 px-3 py-2.5 text-xs font-semibold text-alert">
                   <span className="font-bold">Ship failed.</span> {shipError}
                 </div>
               )}
               {stage === "canary" && (
-                <p className="mb-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2.5 text-xs font-semibold text-amber-200">
+                <p className="mb-3 rounded-xl border border-cool/30 bg-cool/[0.07] px-3 py-2.5 font-mono text-[10px] text-cool">
                   Canary: running the candidate in a hidden sandbox for 2.5 s…
                 </p>
               )}
 
               {state.queue.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-white/15 px-4 py-7 text-center">
-                  <span className="text-2xl">📱</span>
-                  <p className="text-sm font-semibold text-white/60">
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-ink/15 px-4 py-7 text-center">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/15 text-ink/50">
+                    <Logo className="h-4 w-4" />
+                  </span>
+                  <p className="text-sm font-semibold text-ink/65">
                     No ideas yet
                   </p>
-                  <p className="text-xs text-white/40">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-ink/55">
                     Scan the QR to suggest the first feature
                   </p>
                 </div>
               ) : (
-                <ul className="flex flex-col gap-2.5">
+                <motion.ul layout className="flex flex-col gap-2">
                   {state.queue.map((feature) => {
                     const shipping = feature.status === "shipping";
                     const pct = voteBarPct(feature.votes, maxVotes);
                     return (
-                      <li
+                      <motion.li
                         key={feature.id}
+                        layout
+                        transition={{
+                          type: "spring",
+                          stiffness: 420,
+                          damping: 34,
+                        }}
                         className={`overflow-hidden rounded-xl border ${
                           shipping
-                            ? "border-amber-400/50 bg-amber-500/10"
-                            : "border-white/10 bg-white/[0.03]"
+                            ? "border-signal/50 bg-signal/[0.08]"
+                            : "border-ink/10 bg-ink/[0.025]"
                         }`}
                       >
                         <div className="flex items-center gap-3 px-3 py-2">
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-bold leading-snug">
+                            <p className="truncate text-sm font-semibold leading-snug text-ink">
                               {feature.title}
                             </p>
-                            <p className="mt-0.5 truncate text-xs text-white/40">
+                            <p className="mt-0.5 truncate font-mono text-[10px] uppercase tracking-wider text-ink/55">
                               {feature.author ?? "Anonymous"}
                               {shipping && (
-                                <span className="ml-2 font-bold text-amber-300">
+                                <span className="ml-2 font-bold text-signal">
                                   shipping now…
                                 </span>
                               )}
                             </p>
                           </div>
                           <div
-                            className={`flex shrink-0 flex-col items-center rounded-lg px-2.5 py-1 font-mono ${
+                            className={`flex shrink-0 flex-col items-center rounded-lg border px-2.5 py-1 font-mono ${
                               shipping
-                                ? "bg-amber-400/15 text-amber-300"
-                                : "bg-white/5 text-white"
+                                ? "border-signal/40 bg-signal/15 text-signal"
+                                : "border-ink/10 bg-ink/[0.04] text-ink"
                             }`}
                           >
-                            <span className="text-base font-black leading-none tabular-nums">
-                              {feature.votes}
+                            <span className="text-base font-bold leading-none">
+                              <NumberTicker value={feature.votes} />
                             </span>
-                            <span className="text-[9px] uppercase tracking-widest text-white/40">
+                            <span className="mt-0.5 text-[8px] uppercase tracking-[0.2em] text-ink/55">
                               votes
                             </span>
                           </div>
                         </div>
                         {/* Animated vote bar */}
-                        <div className="h-1.5 w-full bg-white/5">
-                          <div
-                            className={`relative h-full overflow-hidden rounded-r-full bg-gradient-to-r from-amber-300 to-orange-400 transition-[width] duration-700 ease-out ${
-                              shipping ? "opacity-60" : ""
+                        <div className="h-1.5 w-full bg-ink/[0.06]">
+                          <motion.div
+                            className={`relative h-full overflow-hidden rounded-r-full bg-signal ${
+                              shipping ? "opacity-70" : ""
                             }`}
-                            style={{ width: `${pct}%` }}
+                            initial={false}
+                            animate={{ width: `${pct}%` }}
+                            transition={{
+                              duration: 0.7,
+                              ease: [0.22, 1, 0.36, 1],
+                            }}
                           >
                             {shipping && (
-                              <span className="animate-bar-sheen absolute inset-y-0 left-0 w-1/3 bg-white/40 blur-[2px]" />
+                              <span className="bar-sheen absolute inset-y-0 left-0 w-1/3 bg-ink/50 blur-[2px]" />
                             )}
-                          </div>
+                          </motion.div>
                         </div>
-                      </li>
+                      </motion.li>
                     );
                   })}
-                </ul>
+                </motion.ul>
               )}
             </div>
           </section>
 
-          {/* (b) Code stream */}
-          <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/10 bg-black/40">
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-white/10 bg-white/[0.03] px-4 py-2.5">
-              <h2 className="text-xs font-bold uppercase tracking-[0.25em] text-white/50">
-                Code stream
-              </h2>
-              <div className="flex items-center gap-3 font-mono text-xs">
+          {/* (b) Code stream terminal */}
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-ink/12 bg-black/55">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-ink/10 bg-ink/[0.03] px-4 py-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex gap-1">
+                  <span className="h-2 w-2 rounded-full bg-ink/20" />
+                  <span className="h-2 w-2 rounded-full bg-ink/20" />
+                  <span className="h-2 w-2 rounded-full bg-signal/70" />
+                </span>
+                <h2 className="font-mono text-[10px] font-bold uppercase tracking-[0.28em] text-ink/55">
+                  Code stream
+                </h2>
+              </div>
+              <div className="flex items-center gap-3 font-mono text-[11px]">
                 <span
-                  className={`tabular-nums ${
-                    active ? "text-amber-300" : "text-white/35"
-                  }`}
+                  className={active ? "text-ink/70" : "text-ink/45"}
                 >
                   {active ? `~${liveTokens} tok` : "idle"}
                 </span>
                 <span
-                  className={`rounded-md px-2 py-0.5 font-bold tabular-nums ${
+                  className={`flex items-center gap-2 rounded-md border px-2 py-0.5 font-bold ${
                     active
-                      ? "bg-amber-400/15 text-amber-300"
-                      : "bg-white/5 text-white/30"
+                      ? "border-cool/35 bg-cool/10 text-cool"
+                      : "border-ink/10 bg-ink/[0.03] text-ink/30"
                   }`}
                 >
-                  {active ? (liveTps != null ? `${liveTps.toFixed(1)} tok/s` : "… tok/s") : "— tok/s"}
+                  {active ? (
+                    <>
+                      <span className="relative hidden h-1 w-14 overflow-hidden rounded-full bg-cool/15 sm:block">
+                        <span
+                          className="absolute inset-y-0 left-0 rounded-full bg-cool transition-[width] duration-300"
+                          style={{ width: `${tpsGauge}%` }}
+                        />
+                      </span>
+                      {liveTps != null ? (
+                        <NumberTicker
+                          value={liveTps}
+                          decimals={1}
+                          suffix=" tok/s"
+                        />
+                      ) : (
+                        "… tok/s"
+                      )}
+                    </>
+                  ) : (
+                    "— tok/s"
+                  )}
                 </span>
               </div>
             </div>
@@ -978,12 +1035,12 @@ export default function StageView({ code }: { code: string }) {
                 return (
                   <div key={label} className="flex items-center gap-1.5">
                     <span
-                      className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                      className={`whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors ${
                         current
-                          ? "border-amber-300/60 bg-amber-400/20 text-amber-200 shadow shadow-amber-500/20"
+                          ? "border-signal/60 bg-signal/15 text-signal"
                           : done
-                            ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-300/80"
-                            : "border-white/10 bg-white/[0.03] text-white/35"
+                            ? "border-cool/25 bg-cool/[0.06] text-cool/80"
+                            : "border-ink/10 bg-ink/[0.02] text-ink/45"
                       }`}
                     >
                       {label}
@@ -992,7 +1049,7 @@ export default function StageView({ code }: { code: string }) {
                     {i < STEPS.length - 1 && (
                       <span
                         className={`h-px w-3 shrink-0 ${
-                          done ? "bg-emerald-400/40" : "bg-white/10"
+                          done ? "bg-cool/35" : "bg-ink/10"
                         }`}
                       />
                     )}
@@ -1004,29 +1061,35 @@ export default function StageView({ code }: { code: string }) {
             <pre
               ref={codeRef}
               aria-live="off"
-              className="thin-scroll m-0 max-h-64 min-h-0 flex-1 overflow-auto bg-black/60 px-4 py-3 font-mono text-[11px] leading-relaxed text-emerald-200/80 lg:max-h-none lg:text-xs"
+              className="thin-scroll m-0 max-h-64 min-h-0 flex-1 overflow-auto bg-black/50 px-4 py-3 font-mono text-[11px] leading-relaxed text-ink/70 lg:max-h-none"
             >
               {codeText || (
-                <span className="text-white/30">
+                <span className="text-ink/45">
                   {active
                     ? "Waiting for the first tokens…"
                     : "// The next build streams here, token by token.\n// Press Ship (or let Auto-ship do it) and watch Nexus write the app."}
                 </span>
               )}
               {active && codeText && (
-                <span className="animate-caret text-amber-300">▍</span>
+                <span className="caret-blink ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 bg-signal" />
               )}
             </pre>
           </section>
 
-          {/* (c) Nexus Receipt */}
-          <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-2.5">
-              <h2 className="text-xs font-bold uppercase tracking-[0.25em] text-white/50">
-                Nexus Receipt
-              </h2>
+          {/* (c) Nexus Receipt — flight recorder */}
+          <section className="panel flex min-h-0 flex-col overflow-hidden rounded-2xl">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-ink/10 px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-cool" />
+                <h2 className="font-mono text-[10px] font-bold uppercase tracking-[0.28em] text-ink/55">
+                  Nexus Receipt
+                </h2>
+                <span className="hidden font-mono text-[9px] uppercase tracking-[0.2em] text-ink/30 sm:inline">
+                  · flight recorder
+                </span>
+              </div>
               {receiptVersion && !active && (
-                <span className="font-mono text-xs font-bold text-white/40">
+                <span className="max-w-[45%] truncate font-mono text-[10px] font-bold text-ink/50">
                   v{receiptVersion.n}
                   {receiptVersion.feature_title
                     ? ` · ${receiptVersion.feature_title}`
@@ -1034,8 +1097,8 @@ export default function StageView({ code }: { code: string }) {
                 </span>
               )}
               {active && (
-                <span className="animate-live-dot font-mono text-xs font-bold text-amber-300">
-                  shipping now
+                <span className="cool-dot font-mono text-[10px] font-bold uppercase tracking-wider text-cool">
+                  recording
                 </span>
               )}
             </div>
@@ -1043,60 +1106,73 @@ export default function StageView({ code }: { code: string }) {
             <div className="thin-scroll min-h-0 max-h-72 flex-1 overflow-y-auto px-4 py-3 lg:max-h-none">
               {receiptTurns.length === 0 && !active ? (
                 <div className="flex flex-col items-center gap-1.5 py-6 text-center">
-                  <span className="text-xl">🧾</span>
-                  <p className="text-sm font-semibold text-white/60">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full border border-ink/15 text-ink/50">
+                    <Bolt className="h-4 w-4" />
+                  </span>
+                  <p className="text-sm font-semibold text-ink/65">
                     No receipts yet
                   </p>
-                  <p className="text-xs text-white/40">
-                    Ship a feature to see every model turn behind it.
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-ink/55">
+                    Ship a feature to record every model turn
                   </p>
                 </div>
               ) : (
                 <>
+                  {receiptTurns.length > 0 && (
+                    <div className="mb-1.5 grid grid-cols-[auto_1fr_auto] gap-x-2 border-b border-ink/[0.07] pb-1.5 font-mono text-[8px] uppercase tracking-[0.2em] text-ink/45">
+                      <span>Turn</span>
+                      <span>Model</span>
+                      <span className="text-right">Lat · tok · tok/s</span>
+                    </div>
+                  )}
                   <ul className="flex flex-col gap-1.5">
                     {receiptTurns.map((turn, i) => (
-                      <li
+                      <motion.li
                         key={turn.id ?? `${turn.kind}-${i}`}
-                        className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-white/10 bg-black/25 px-3 py-2 text-xs"
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1 rounded-lg border border-ink/[0.08] bg-black/25 px-2.5 py-2 font-mono text-[10px] sm:grid-cols-[auto_1fr_auto]"
                       >
                         <span
-                          className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                          className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
                             TURN_KIND_STYLES[turn.kind] ??
-                            "border-white/15 bg-white/5 text-white/60"
+                            "border-ink/15 bg-ink/[0.04] text-ink/60"
                           }`}
                         >
                           {turn.kind}
                         </span>
-                        <span className="rounded-full border border-violet-400/30 bg-violet-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-200">
+                        <span className="min-w-0 truncate rounded-full border border-cool/25 bg-cool/[0.06] px-2 py-0.5 text-[9px] text-cool">
                           {turn.model ?? "—"}
                         </span>
-                        <span className="ml-auto flex items-center gap-2.5 font-mono tabular-nums text-white/50">
+                        <span className="col-span-2 flex items-center gap-2.5 tabular-nums text-ink/50 sm:col-span-1 sm:justify-end">
                           <span>{formatLatency(turn.latency_ms)}</span>
                           {turn.output_tokens != null && (
                             <span>{turn.output_tokens} tok</span>
                           )}
-                          <span className="font-bold text-white/75">
+                          <span className="font-bold text-ink/85">
                             {formatTps(turn.tps)} tok/s
                           </span>
                         </span>
-                      </li>
+                      </motion.li>
                     ))}
                     {active && turns.length === 0 && (
-                      <li className="rounded-lg border border-white/10 bg-black/25 px-3 py-2 text-xs text-white/50">
+                      <li className="rounded-lg border border-ink/[0.08] bg-black/25 px-3 py-2 font-mono text-[10px] text-ink/50">
                         Nexus is planning the change…
                       </li>
                     )}
                   </ul>
-                  <div className="mt-3 flex items-baseline justify-between border-t border-white/10 pt-2.5">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-white/40">
+                  <div className="mt-3 flex items-baseline justify-between border-t border-ink/10 pt-2.5">
+                    <span className="font-mono text-[9px] font-bold uppercase tracking-[0.25em] text-ink/55">
                       Idea → live
                     </span>
                     <span
-                      className={`font-mono text-xl font-black tabular-nums ${
-                        active ? "text-amber-300" : "text-emerald-300"
+                      className={`font-mono text-xl font-bold tabular-nums ${
+                        active ? "text-signal" : "text-cool"
                       }`}
                     >
-                      {active ? `${liveElapsed.toFixed(1)}s…` : formatDuration(receiptSeconds)}
+                      {active
+                        ? `${liveElapsed.toFixed(1)}s…`
+                        : formatDuration(receiptSeconds)}
                     </span>
                   </div>
                 </>
@@ -1106,13 +1182,13 @@ export default function StageView({ code }: { code: string }) {
         </div>
       </div>
 
-      {/* ---- Time Machine ---- */}
-      <footer className="shrink-0 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-2.5">
+      {/* ---- Time Machine: film strip of version chips ---- */}
+      <footer className="panel shrink-0 rounded-2xl px-4 py-2.5">
         <div className="flex items-center gap-3">
-          <span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.25em] text-white/40">
-            Time Machine
+          <span className="shrink-0 font-mono text-[9px] font-bold uppercase tracking-[0.25em] text-ink/55">
+            Time machine
           </span>
-          <div className="thin-scroll flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-0.5">
+          <div className="film-strip thin-scroll flex min-w-0 flex-1 items-center gap-2 overflow-x-auto rounded-lg border border-ink/10 bg-black/25 px-3 py-2.5">
             {state.versions.map((v) => {
               const isViewing = viewing?.n === v.n;
               const isLive = v.n === state.live.n && !viewing;
@@ -1133,51 +1209,64 @@ export default function StageView({ code }: { code: string }) {
                       ? `v${v.n} · ${v.feature_title} (${v.status})`
                       : `v${v.n} · seed (${v.status})`
                   }
-                  className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 font-mono text-xs font-bold transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-md border px-3 py-1.5 font-mono text-[11px] font-bold transition ${
                     isViewing
-                      ? "border-amber-300/70 bg-amber-400/20 text-amber-200 ring-2 ring-amber-300/30"
+                      ? "border-cool/70 bg-cool/15 text-cool ring-2 ring-cool/25"
                       : isLive
                         ? VERSION_CHIP_STYLES.live
                         : (VERSION_CHIP_STYLES[v.status] ??
                           VERSION_CHIP_STYLES.retired)
-                  } ${!isViewing && !isLive ? "hover:border-white/40 hover:text-white" : ""}`}
+                  } ${!isViewing && !isLive ? "hover:border-ink/40 hover:text-ink" : ""}`}
                 >
                   v{v.n}
-                  <span className="ml-1.5 font-sans text-[9px] font-semibold uppercase tracking-wider opacity-60">
-                    {viewLoading === v.n ? "loading…" : isLive ? "live" : v.status}
+                  <span className="ml-1.5 text-[8px] font-semibold uppercase tracking-[0.16em] opacity-65">
+                    {viewLoading === v.n
+                      ? "loading…"
+                      : isLive
+                        ? "live"
+                        : v.status}
                   </span>
                 </button>
               );
             })}
           </div>
           {viewing && (
-            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-amber-300/80">
-              history view
+            <span className="shrink-0 font-mono text-[9px] font-bold uppercase tracking-wider text-cool/80">
+              history
             </span>
           )}
         </div>
       </footer>
 
       {/* ---- "Shipped" toast ---- */}
-      {toast && (
-        <div
-          role="status"
-          className="animate-toast-in fixed bottom-6 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl border border-emerald-400/50 bg-emerald-950/95 px-5 py-4 text-center shadow-2xl shadow-emerald-500/20 backdrop-blur"
-        >
-          <p className="text-sm font-black uppercase tracking-[0.2em] text-emerald-300">
-            🎉 v{toast.n} is live
-          </p>
-          <p className="mt-1 truncate text-base font-bold text-white">
-            {toast.title}
-          </p>
-          <p className="mt-0.5 text-xs font-semibold text-emerald-200/80">
-            by {toast.author ?? "Anonymous"} · idea to live{" "}
-            <span className="font-mono text-emerald-300">
-              {formatDuration(toast.seconds)}
-            </span>
-          </p>
-        </div>
-      )}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            key={`toast-${toast.n}`}
+            role="status"
+            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ type: "spring", stiffness: 380, damping: 28 }}
+            className="fixed bottom-6 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 overflow-hidden rounded-2xl border border-signal/50 bg-[#0d0c0c]/95 px-5 py-4 text-center shadow-[0_30px_80px_-20px_rgba(255,91,31,0.5)] backdrop-blur"
+          >
+            <span className="absolute inset-x-0 top-0 h-0.5 bg-signal" />
+            <p className="flex items-center justify-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.25em] text-signal">
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-signal text-black">
+                <Check className="h-3 w-3" />
+              </span>
+              Shipped · v{toast.n} is live
+            </p>
+            <p className="mt-1.5 truncate font-display text-xl tracking-tight text-ink">
+              {toast.title}
+            </p>
+            <p className="mt-1 font-mono text-[10px] uppercase tracking-wider text-ink/55">
+              by {toast.author ?? "Anonymous"} · idea to live{" "}
+              <span className="text-cool">{formatDuration(toast.seconds)}</span>
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

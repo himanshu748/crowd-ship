@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ArrowRight, Check } from "@/components/Icons";
+import SeedPreview from "@/components/SeedPreview";
 import type { Seed } from "@/lib/seed-meta";
 
 export default function HostForm({ seeds }: { seeds: readonly Seed[] }) {
@@ -40,13 +42,13 @@ export default function HostForm({ seeds }: { seeds: readonly Seed[] }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-8">
+    <form onSubmit={submit} className="flex flex-col gap-10">
       <div className="flex flex-col gap-3">
         <label
           htmlFor="room-title"
-          className="text-sm font-medium text-white/70"
+          className="font-mono text-[11px] font-bold uppercase tracking-[0.25em] text-ink/60"
         >
-          Room title
+          01 — Room title
         </label>
         <input
           id="room-title"
@@ -54,15 +56,15 @@ export default function HostForm({ seeds }: { seeds: readonly Seed[] }) {
           onChange={(e) => setTitle(e.target.value)}
           maxLength={80}
           placeholder="Friday Night Demo"
-          className="rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-lg outline-none placeholder:text-white/30 focus:border-amber-300/60 focus:ring-2 focus:ring-amber-300/20"
+          className="w-full rounded-xl border border-ink/15 bg-ink/[0.03] px-4 py-4 font-display text-2xl text-ink outline-none transition-colors placeholder:text-ink/40 focus:border-signal/70 focus:bg-ink/[0.05] sm:text-3xl"
         />
       </div>
 
-      <fieldset className="flex flex-col gap-3">
-        <legend className="mb-3 text-sm font-medium text-white/70">
-          Pick a seed app
+      <fieldset className="flex flex-col gap-4">
+        <legend className="mb-1 font-mono text-[11px] font-bold uppercase tracking-[0.25em] text-ink/60">
+          02 — Pick a seed app
         </legend>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           {seeds.map((s) => {
             const selected = seed === s.id;
             return (
@@ -70,29 +72,56 @@ export default function HostForm({ seeds }: { seeds: readonly Seed[] }) {
                 type="button"
                 key={s.id}
                 onClick={() => setSeed(s.id)}
-                className={`flex flex-col items-start gap-2 rounded-2xl border p-4 text-left transition ${
+                aria-pressed={selected}
+                className={`group relative flex flex-col overflow-hidden rounded-2xl border text-left transition-all duration-300 ${
                   selected
-                    ? "border-amber-300 bg-amber-300/10 ring-1 ring-amber-300/50"
-                    : "border-white/10 bg-white/[0.03] hover:border-white/25"
+                    ? "border-signal bg-signal/[0.07] shadow-[0_0_50px_-18px_rgba(255,91,31,0.7)]"
+                    : "border-ink/12 bg-ink/[0.025] hover:border-ink/30"
                 }`}
               >
-                <span className="text-3xl">{s.emoji}</span>
-                <span className="font-semibold">{s.name}</span>
-                <span className="text-sm text-white/55">{s.description}</span>
+                <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-ink/10 bg-black/50">
+                  <SeedPreview seed={s.id} />
+                  <span
+                    className={`absolute left-2.5 top-2.5 flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] transition-colors ${
+                      selected
+                        ? "border-signal/60 bg-signal text-black"
+                        : "border-ink/15 bg-black/60 text-ink/55"
+                    }`}
+                  >
+                    {selected && <Check className="h-2.5 w-2.5" />}
+                    {selected ? "Selected" : "Seed"}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1.5 p-4">
+                  <span className="text-lg font-semibold tracking-tight text-ink">
+                    {s.name}
+                  </span>
+                  <span className="text-sm leading-relaxed text-ink/60">
+                    {s.description}
+                  </span>
+                </div>
               </button>
             );
           })}
         </div>
       </fieldset>
 
-      {error && <p className="rounded-xl border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}
+      {error && (
+        <p
+          role="alert"
+          className="rounded-xl border border-alert/40 bg-alert/10 px-4 py-3 font-mono text-xs text-alert"
+        >
+          {error}
+        </p>
+      )}
 
       <button
         type="submit"
         disabled={busy}
-        className="rounded-2xl bg-gradient-to-r from-amber-300 to-orange-400 px-4 py-4 text-lg font-extrabold text-slate-950 shadow-xl shadow-orange-500/20 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
+        className="group inline-flex items-center justify-center gap-3 rounded-2xl bg-signal px-6 py-5 font-mono text-sm font-bold uppercase tracking-[0.22em] text-black transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
       >
         {busy ? "Creating room…" : "Create room"}
+        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
       </button>
     </form>
   );

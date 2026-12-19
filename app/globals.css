@@ -1,114 +1,146 @@
 @import "tailwindcss";
 
-:root {
-  --background: #070a14;
-  --foreground: #eef2ff;
-  --amber: #ffcc4a;
-  --orange: #ff8a3d;
-  --violet: #c58cff;
-  --mint: #3ee6a8;
+@theme inline {
+  --color-bg: #07070a;
+  --color-ink: #f4f1ea;
+  --color-signal: #ff5b1f;
+  --color-cool: #7cf7ff;
+  --color-alert: #ff7a6b;
+  --font-sans: var(--font-inter-tight), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-display: var(--font-instrument), "Times New Roman", Georgia, serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo,
+    monospace;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+:root {
+  --bg: #07070a;
+  --ink: #f4f1ea;
+  --signal: #ff5b1f;
+  --cool: #7cf7ff;
+  --alert: #ff7a6b;
 }
 
 html {
   color-scheme: dark;
+  scroll-behavior: smooth;
 }
 
 body {
-  background:
-    radial-gradient(circle at 15% -10%, rgba(255, 204, 74, 0.1), transparent 42%),
-    radial-gradient(circle at 90% 0%, rgba(197, 140, 255, 0.1), transparent 40%),
-    radial-gradient(circle at 50% 120%, rgba(62, 230, 168, 0.07), transparent 45%),
-    var(--background);
-  background-attachment: fixed;
-  color: var(--foreground);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-inter-tight), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 
 ::selection {
-  background: rgba(255, 204, 74, 0.35);
+  background: rgba(255, 91, 31, 0.45);
   color: #fff;
 }
 
-/* Thin dark scrollbars for the stage panels */
+:focus-visible {
+  outline: 2px solid var(--cool);
+  outline-offset: 2px;
+}
+
+/* --- Texture layers ------------------------------------------------------ */
+
+.grain {
+  opacity: 0.06;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+.bg-grid {
+  background-image:
+    linear-gradient(rgba(244, 241, 234, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(244, 241, 234, 0.04) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(
+    ellipse 90% 65% at 50% 0%,
+    #000 0%,
+    transparent 78%
+  );
+}
+
+.scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(244, 241, 234, 0.022) 0px,
+    rgba(244, 241, 234, 0.022) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  mask-image: linear-gradient(to bottom, #000, transparent 85%);
+}
+
+/* Thin dark scrollbars for panels */
 .thin-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-color: rgba(244, 241, 234, 0.2) transparent;
 }
 .thin-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 .thin-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(244, 241, 234, 0.18);
   border-radius: 999px;
 }
 .thin-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 
+/* Panel surface used across stage and viewer */
+.panel {
+  background: rgba(244, 241, 234, 0.028);
+  border: 1px solid rgba(244, 241, 234, 0.1);
+}
+
+/* Film strip sprocket holes for the Time Machine */
+.film-strip {
+  background-image:
+    radial-gradient(circle, rgba(244, 241, 234, 0.28) 1.5px, transparent 2px),
+    radial-gradient(circle, rgba(244, 241, 234, 0.28) 1.5px, transparent 2px);
+  background-size: 14px 8px;
+  background-position:
+    0 3px,
+    0 calc(100% - 3px);
+  background-repeat: repeat-x;
+}
+
 /* --- Animations ---------------------------------------------------------- */
 
-@keyframes live-flash {
-  0% {
-    opacity: 0.85;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-.animate-live-flash {
-  animation: live-flash 1.1s ease-out forwards;
-}
-
-@keyframes live-badge-pop {
-  0% {
-    transform: scale(1);
-  }
-  30% {
-    transform: scale(1.18);
-    box-shadow: 0 0 32px rgba(62, 230, 168, 0.7);
-  }
-  100% {
-    transform: scale(1);
-    box-shadow: 0 0 0 rgba(62, 230, 168, 0);
-  }
-}
-.animate-badge-pop {
-  animation: live-badge-pop 1s ease-out;
-}
-
-@keyframes toast-in {
-  0% {
-    opacity: 0;
-    transform: translateY(16px) scale(0.96);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-.animate-toast-in {
-  animation: toast-in 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes live-dot {
+@keyframes onair-pulse {
   0%,
   100% {
     opacity: 1;
-    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(255, 91, 31, 0.65);
+  }
+  50% {
+    opacity: 0.65;
+    box-shadow: 0 0 0 6px rgba(255, 91, 31, 0);
+  }
+}
+.onair-dot {
+  animation: onair-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes cool-pulse {
+  0%,
+  100% {
+    opacity: 1;
   }
   50% {
     opacity: 0.35;
-    transform: scale(0.75);
   }
 }
-.animate-live-dot {
-  animation: live-dot 1.6s ease-in-out infinite;
+.cool-dot {
+  animation: cool-pulse 1.8s ease-in-out infinite;
 }
 
 @keyframes caret-blink {
@@ -121,43 +153,135 @@ body {
     opacity: 0;
   }
 }
-.animate-caret {
+.caret-blink {
   animation: caret-blink 1s step-end infinite;
+}
+
+@keyframes live-flash {
+  0% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.live-flash {
+  animation: live-flash 1.1s ease-out forwards;
+}
+
+@keyframes live-badge-pop {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(1.16);
+    box-shadow: 0 0 32px rgba(255, 91, 31, 0.7);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 rgba(255, 91, 31, 0);
+  }
 }
 
 @keyframes bar-sheen {
   0% {
-    transform: translateX(-100%);
+    transform: translateX(-120%);
   }
   100% {
-    transform: translateX(300%);
+    transform: translateX(320%);
   }
 }
-.animate-bar-sheen {
-  animation: bar-sheen 2.4s ease-in-out infinite;
+.bar-sheen {
+  animation: bar-sheen 2.2s ease-in-out infinite;
 }
 
-@keyframes float-glow {
+@keyframes marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+.marquee-track {
+  animation: marquee 28s linear infinite;
+}
+
+@keyframes seed-fall {
+  0% {
+    transform: translateY(-16px) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(150px) rotate(140deg);
+    opacity: 0.9;
+  }
+}
+.seed-snack {
+  animation: seed-fall 2.4s linear infinite;
+}
+
+@keyframes seed-paddle {
+  0% {
+    left: 10%;
+  }
+  100% {
+    left: 64%;
+  }
+}
+.seed-paddle {
+  animation: seed-paddle 3.4s ease-in-out infinite alternate;
+}
+
+@keyframes seed-ring {
+  0% {
+    stroke-dashoffset: 18;
+  }
+  100% {
+    stroke-dashoffset: 74;
+  }
+}
+.seed-ring {
+  animation: seed-ring 4s ease-in-out infinite alternate;
+}
+
+@keyframes seed-rise {
   0%,
   100% {
-    opacity: 0.55;
+    opacity: 0.35;
+    transform: translateY(2px);
   }
   50% {
     opacity: 1;
+    transform: translateY(0);
   }
 }
-.animate-float-glow {
-  animation: float-glow 3.5s ease-in-out infinite;
+.seed-rise {
+  animation: seed-rise 2.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-live-flash,
-  .animate-badge-pop,
-  .animate-toast-in,
-  .animate-live-dot,
-  .animate-caret,
-  .animate-bar-sheen,
-  .animate-float-glow {
-    animation: none;
+  html {
+    scroll-behavior: auto;
+  }
+  .onair-dot,
+  .cool-dot,
+  .caret-blink,
+  .live-flash,
+  .bar-sheen,
+  .marquee-track,
+  .seed-snack,
+  .seed-paddle,
+  .seed-ring,
+  .seed-rise {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }
