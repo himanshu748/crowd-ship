@@ -205,6 +205,7 @@ export async function POST(
         kind: "repair",
         model: repairResult.model,
         latency_ms: repairResult.latencyMs,
+        output_tokens: repairResult.outputTokens,
         tps: repairResult.tps,
       });
     } catch (error) {

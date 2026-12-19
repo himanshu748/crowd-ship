@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { requireHost } from "@/lib/host-auth";
+import { getHostRoom } from "@/lib/host-auth";
+import { verifyHostKey } from "@/lib/hostkey";
 import { normalizeRoomCode } from "@/lib/roomcode";
 
 export const dynamic = "force-dynamic";
 
-/** Host-only: fetch one version's HTML (used by the stage canary and Time Machine). */
+/**
+ * Fetch one version's HTML.
+ *
+ * Live/retired/failed versions are public so anyone can scrub the Time Machine.
+ * Candidate versions can contain untested builds, so they stay host-only (the
+ * stage's canary check reads them with x-host-key).
+ */
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ code: string; n: string }> },
@@ -13,9 +20,10 @@ export async function GET(
   const { code: rawCode, n: rawN } = await params;
   const code = normalizeRoomCode(rawCode);
 
-  const auth = await requireHost(request, code);
-  if (auth.error) return auth.error;
-  const room = auth.room;
+  const room = await getHostRoom(code);
+  if (!room) {
+    return NextResponse.json({ error: "Room not found" }, { status: 404 });
+  }
 
   const n = Number(rawN);
   if (!Number.isInteger(n) || n < 0) {
@@ -33,6 +41,14 @@ export async function GET(
   }
   if (!data) {
     return NextResponse.json({ error: "Version not found" }, { status: 404 });
+  }
+
+  const version = data as { n: number; status: string };
+  if (version.status === "candidate") {
+    const key = request.headers.get("x-host-key");
+    if (!key || !verifyHostKey(key, room.host_key_hash)) {
+      return NextResponse.json({ error: "Invalid host key" }, { status: 401 });
+    }
   }
 
   return NextResponse.json(data);

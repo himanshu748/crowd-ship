@@ -31,11 +31,11 @@ export default function JoinForm() {
           maxLength={5}
           placeholder="CODE"
           aria-label="Room code"
-          className="w-40 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-center font-mono text-xl tracking-[0.3em] uppercase outline-none placeholder:text-white/30 focus:border-amber-300/60"
+          className="w-40 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-center font-mono text-xl font-bold tracking-[0.3em] uppercase outline-none placeholder:text-white/30 focus:border-amber-300/60"
         />
         <button
           type="submit"
-          className="rounded-xl bg-white px-5 py-3 font-semibold text-slate-900 transition hover:bg-amber-100"
+          className="rounded-xl bg-white px-5 py-3 font-bold text-slate-900 transition hover:bg-amber-100 active:scale-95"
         >
           Join
         </button>

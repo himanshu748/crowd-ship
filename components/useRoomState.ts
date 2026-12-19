@@ -24,7 +24,14 @@ export type RoomState = {
     created_at: string;
   }[];
   recent: RoomState["queue"];
-  versions: { n: number; status: string; feature_title: string | null }[];
+  versions: {
+    n: number;
+    status: string;
+    feature_id: string | null;
+    feature_title: string | null;
+    feature_created_at: string | null;
+    created_at: string;
+  }[];
   turns: {
     id: string;
     version_n: number | null;
@@ -37,19 +44,27 @@ export type RoomState = {
     ok: boolean;
     created_at: string;
   }[];
+  viewers: number;
+  nexus_configured: boolean;
 };
 
-export function useRoomState(code: string) {
+/**
+ * Poll the room state every 1.5 s. When `voterId` is given, each poll doubles
+ * as a presence heartbeat so the stage can count who is watching.
+ */
+export function useRoomState(code: string, voterId?: string | null) {
   const [state, setState] = useState<RoomState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
+    const query = voterId ? `?voter=${encodeURIComponent(voterId)}` : "";
     async function poll() {
       try {
-        const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/state`, {
-          cache: "no-store",
-        });
+        const res = await fetch(
+          `/api/rooms/${encodeURIComponent(code)}/state${query}`,
+          { cache: "no-store" },
+        );
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
           if (alive) setError(body.error ?? `Error ${res.status}`);
@@ -70,7 +85,7 @@ export function useRoomState(code: string) {
       alive = false;
       clearInterval(id);
     };
-  }, [code]);
+  }, [code, voterId]);
 
   return { state, error };
 }

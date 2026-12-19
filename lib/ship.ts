@@ -11,6 +11,7 @@ export type ShipStreamEvent =
       kind: "plan" | "build" | "repair";
       model: string;
       latency_ms: number;
+      output_tokens: number;
       tps: number;
     }
   | { type: "candidate"; n: number }

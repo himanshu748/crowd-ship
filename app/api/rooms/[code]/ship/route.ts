@@ -151,6 +151,7 @@ export async function POST(
         kind: "plan",
         model: planResult.model,
         latency_ms: planResult.latencyMs,
+        output_tokens: planResult.outputTokens,
         tps: planResult.tps,
       });
     } catch (error) {
@@ -190,6 +191,7 @@ export async function POST(
         kind: "build",
         model: buildResult.model,
         latency_ms: buildResult.latencyMs,
+        output_tokens: buildResult.outputTokens,
         tps: buildResult.tps,
       });
     } catch (error) {
@@ -238,6 +240,7 @@ export async function POST(
           kind: "repair",
           model: repairResult.model,
           latency_ms: repairResult.latencyMs,
+          output_tokens: repairResult.outputTokens,
           tps: repairResult.tps,
         });
       } catch (error) {

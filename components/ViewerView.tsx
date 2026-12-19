@@ -98,8 +98,6 @@ function StatusChip({ status }: { status: string }) {
 type Notice = { kind: "ok" | "error" | "info"; text: string };
 
 export default function ViewerView({ code }: { code: string }) {
-  const { state, error } = useRoomState(code);
-
   const [device, setDevice] = useState<{
     voterId: string | null;
     name: string;
@@ -112,6 +110,9 @@ export default function ViewerView({ code }: { code: string }) {
     mine: new Set(),
   });
   const { voterId, name, voted, mine } = device;
+  // Once voterId is loaded, every state poll doubles as a presence heartbeat
+  // so the stage can count who is watching.
+  const { state, error } = useRoomState(code, voterId);
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -271,14 +272,17 @@ export default function ViewerView({ code }: { code: string }) {
   if (error && !state) {
     return (
       <main className="flex flex-1 items-center justify-center p-8">
-        <p className="text-red-300">{error}</p>
+        <div className="max-w-sm rounded-2xl border border-red-400/30 bg-red-500/10 p-6 text-center">
+          <p className="text-lg font-bold text-red-300">Room not loaded</p>
+          <p className="mt-1 text-sm text-red-200/70">{error}</p>
+        </div>
       </main>
     );
   }
   if (!state) {
     return (
       <main className="flex flex-1 items-center justify-center p-8">
-        <p className="text-white/50">Joining room {code}…</p>
+        <p className="animate-live-dot text-white/50">Joining room {code}…</p>
       </main>
     );
   }
@@ -290,25 +294,34 @@ export default function ViewerView({ code }: { code: string }) {
     : len > MAX_CHARS - 20
       ? "text-amber-300"
       : "text-white/40";
+  const maxVotes = Math.max(1, ...state.queue.map((f) => f.votes));
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4 pb-10">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="truncate text-xl font-bold">{state.room.title}</h1>
-        <span className="shrink-0 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-mono tracking-[0.2em]">
+      <header className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-amber-300/80">
+            Crowd Ship
+          </p>
+          <h1 className="truncate text-lg font-extrabold tracking-tight">
+            {state.room.title}
+          </h1>
+        </div>
+        <span className="shrink-0 rounded-xl border border-amber-300/30 bg-amber-400/10 px-3 py-1.5 font-mono text-lg font-black tracking-[0.15em] text-amber-200">
           {state.room.code}
         </span>
       </header>
 
-      <section>
+      <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.05] to-transparent">
+        <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-950/80 px-2.5 py-1 text-[11px] font-extrabold text-emerald-300 backdrop-blur">
+          <span className="animate-live-dot h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          v{state.live.n} live
+        </div>
         <SandboxFrame
           html={state.live.html}
           title={`${state.room.title} live app`}
-          className="aspect-[4/3] w-full rounded-2xl border border-white/10 bg-black"
+          className="aspect-[4/3] w-full bg-black"
         />
-        <p className="mt-1.5 text-center text-xs text-white/40">
-          Live version v{state.live.n}
-        </p>
       </section>
 
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
@@ -325,12 +338,10 @@ export default function ViewerView({ code }: { code: string }) {
             placeholder="Suggest a feature for the app…"
             rows={2}
             aria-label="Your suggestion"
-            className="w-full resize-none rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-base text-white placeholder:text-white/30 outline-none focus:border-white/30"
+            className="w-full resize-none rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-base text-white placeholder:text-white/30 outline-none focus:border-amber-300/50"
           />
           <div className="flex items-center justify-between text-xs">
-            <span className="text-white/40">
-              What should the app do?
-            </span>
+            <span className="text-white/40">What should the app do?</span>
             <span className={`font-mono ${counterClass}`} aria-live="polite">
               {len}/{MAX_CHARS}
             </span>
@@ -341,12 +352,12 @@ export default function ViewerView({ code }: { code: string }) {
             placeholder="Your name (optional)"
             maxLength={40}
             aria-label="Your name"
-            className="w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-white placeholder:text-white/30 outline-none focus:border-white/30"
+            className="w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-white placeholder:text-white/30 outline-none focus:border-amber-300/50"
           />
           <button
             type="submit"
             disabled={submitting || over || len === 0}
-            className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-4 py-2.5 font-semibold text-black transition disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 px-4 py-2.5 font-bold text-slate-950 shadow-lg shadow-orange-500/15 transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
           >
             {submitting ? "Checking…" : "Suggest"}
           </button>
@@ -354,11 +365,11 @@ export default function ViewerView({ code }: { code: string }) {
         {notice && (
           <p
             role="status"
-            className={`mt-2 text-sm ${
+            className={`mt-2 rounded-lg px-2 py-1.5 text-sm ${
               notice.kind === "error"
-                ? "text-red-300"
+                ? "bg-red-500/10 text-red-300"
                 : notice.kind === "ok"
-                  ? "text-emerald-300"
+                  ? "bg-emerald-500/10 text-emerald-300"
                   : "text-white/60"
             }`}
           >
@@ -368,9 +379,9 @@ export default function ViewerView({ code }: { code: string }) {
       </section>
 
       <section>
-        <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-white/50">
+        <h2 className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.25em] text-white/50">
           Queue
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs font-normal normal-case text-white/60">
+          <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-xs font-normal normal-case tracking-normal text-white/60">
             {state.queue.length}
           </span>
         </h2>
@@ -383,46 +394,62 @@ export default function ViewerView({ code }: { code: string }) {
             {state.queue.map((feature) => {
               const canVote = feature.status === "queued";
               const hasVoted = voted.has(feature.id);
+              const pct = Math.min(
+                100,
+                Math.max(6, Math.round((feature.votes / maxVotes) * 100)),
+              );
               return (
                 <li
                   key={feature.id}
-                  className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-3"
+                  className={`overflow-hidden rounded-2xl border ${
+                    feature.status === "shipping"
+                      ? "border-amber-400/40 bg-amber-500/10"
+                      : "border-white/10 bg-white/[0.04]"
+                  }`}
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-sm font-medium leading-snug">
-                      {feature.title}
-                    </p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-white/40">
-                      <span className="truncate">
-                        {feature.author ?? "Anonymous"}
+                  <div className="flex items-center gap-3 p-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-semibold leading-snug">
+                        {feature.title}
+                      </p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-white/40">
+                        <span className="truncate">
+                          {feature.author ?? "Anonymous"}
+                        </span>
+                        {feature.status !== "queued" && (
+                          <StatusChip status={feature.status} />
+                        )}
+                      </p>
+                    </div>
+                    {canVote ? (
+                      <button
+                        type="button"
+                        onClick={() => void upvote(feature)}
+                        disabled={hasVoted || !voterId}
+                        aria-label={`Upvote ${feature.title}`}
+                        className={`flex min-w-14 shrink-0 flex-col items-center rounded-xl border px-2.5 py-2 text-sm font-bold transition ${
+                          hasVoted
+                            ? "cursor-default border-emerald-400/30 bg-emerald-500/15 text-emerald-300"
+                            : "border-amber-300/40 bg-amber-400/10 text-amber-200 active:scale-95"
+                        }`}
+                      >
+                        <span aria-hidden>{hasVoted ? "✓" : "▲"}</span>
+                        <span className="font-mono text-xs leading-none">
+                          {feature.votes}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="shrink-0 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 font-mono text-xs text-white/50">
+                        ▲ {feature.votes}
                       </span>
-                      {feature.status !== "queued" && (
-                        <StatusChip status={feature.status} />
-                      )}
-                    </p>
+                    )}
                   </div>
-                  {canVote ? (
-                    <button
-                      type="button"
-                      onClick={() => void upvote(feature)}
-                      disabled={hasVoted || !voterId}
-                      aria-label={`Upvote ${feature.title}`}
-                      className={`flex min-w-14 shrink-0 flex-col items-center rounded-xl border px-2 py-1.5 text-sm font-bold transition ${
-                        hasVoted
-                          ? "cursor-default border-emerald-400/30 bg-emerald-500/15 text-emerald-300"
-                          : "border-white/15 bg-white/5 text-white active:scale-95"
-                      }`}
-                    >
-                      <span aria-hidden>{hasVoted ? "✓" : "▲"}</span>
-                      <span className="font-mono text-xs leading-none">
-                        {feature.votes}
-                      </span>
-                    </button>
-                  ) : (
-                    <span className="shrink-0 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-mono text-xs text-white/50">
-                      ▲ {feature.votes}
-                    </span>
-                  )}
+                  <div className="h-1 w-full bg-white/5">
+                    <div
+                      className="h-full rounded-r-full bg-gradient-to-r from-amber-300 to-orange-400 transition-[width] duration-700 ease-out"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
                 </li>
               );
             })}
@@ -431,7 +458,7 @@ export default function ViewerView({ code }: { code: string }) {
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wider text-white/50">
+        <h2 className="mb-2 text-xs font-bold uppercase tracking-[0.25em] text-white/50">
           Recent
         </h2>
         {state.recent.length === 0 ? (
@@ -452,7 +479,7 @@ export default function ViewerView({ code }: { code: string }) {
                   </p>
                   {feature.status === "shipped" &&
                     feature.version_n != null && (
-                      <span className="shrink-0 font-mono text-xs text-white/40">
+                      <span className="shrink-0 rounded-md bg-emerald-500/10 px-1.5 py-0.5 font-mono text-xs font-bold text-emerald-300">
                         v{feature.version_n}
                       </span>
                     )}
@@ -473,7 +500,7 @@ export default function ViewerView({ code }: { code: string }) {
       {toast && (
         <div
           role="status"
-          className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-2xl border border-emerald-400/40 bg-emerald-950/95 px-4 py-3 text-center text-sm font-semibold text-emerald-200 shadow-xl shadow-black/40"
+          className="animate-toast-in fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-2xl border border-emerald-400/50 bg-emerald-950/95 px-4 py-3 text-center text-sm font-bold text-emerald-200 shadow-2xl shadow-emerald-500/20 backdrop-blur"
         >
           🎉 {toast}
         </div>

@@ -19,5 +19,9 @@ After each session, paste the output of `nexus claude usage` and one line on wha
 ## P3. Ship pipeline
 
 ## P4. The stage
+- `/stage/[code]` rebuilt for a 1920x1080 recording: 60/40 split with a framed live app ("vN live" badge, flash on promote), queue with animated vote bars, Ship button and Auto-ship toggle, streaming code pane with live tokens/sec meter and Plan → Build → Check → Canary → Live stepper, and the Nexus Receipt (kind, model chip, latency, tokens, tok/s, idea → live total).
+- Top bar with join QR (`/api/qr` using `qrcode`), huge room code and viewer count; presence heartbeat in `GET /state?voter=` backed by `supabase/migrations/0002_presence.sql` (distinct voters seen in the last 60 s).
+- Time Machine strip: click any version to view it in the frame with a "viewing vN / back to live" banner; host can roll back from there. Shipped toast with feature, author and idea-to-live seconds. Empty queue, missing `FIREWORKS_API_KEY` and failed-ship states.
+- Landing, `/host` and `/r/[code]` restyled to match; viewer page sends the presence heartbeat. All pages responsive down to 390px. 11 new unit tests for stage formatting helpers (81 total).
 
 ## P5. Hardening and crowd simulator
