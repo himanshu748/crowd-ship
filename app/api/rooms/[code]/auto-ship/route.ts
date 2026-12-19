@@ -4,6 +4,7 @@ import { jsonError, withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { requireHost } from "@/lib/host-auth";
 import { parseRoomCode } from "@/lib/validation";
+import { logRouteError } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export const PATCH = withApiErrors(
       .update({ auto_ship: parsed.data.enabled })
       .eq("id", room.id);
     if (error) {
-      console.error("Could not update auto-ship:", error.message);
+      logRouteError(request, "could_not_update_auto_ship", { error: error.message });
       return jsonError("Database error", 500);
     }
 

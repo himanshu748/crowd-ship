@@ -4,6 +4,7 @@ import { jsonError, withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { requireHost } from "@/lib/host-auth";
 import { parseRoomCode } from "@/lib/validation";
+import { logRouteError } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export const POST = withApiErrors(
       .eq("n", n)
       .maybeSingle();
     if (versionError) {
-      console.error("Could not load version for rollback:", versionError.message);
+      logRouteError(request, "could_not_load_version_for_rollback", { error: versionError.message });
       return jsonError("Database error", 500);
     }
     if (!versionData) {
@@ -68,7 +69,7 @@ export const POST = withApiErrors(
       .eq("room_id", room.id)
       .eq("status", "live");
     if (retireError) {
-      console.error("Could not retire live version:", retireError.message);
+      logRouteError(request, "could_not_retire_live_version", { error: retireError.message });
       return jsonError("Database error", 500);
     }
 
@@ -77,7 +78,7 @@ export const POST = withApiErrors(
       .update({ status: "live" })
       .eq("id", version.id);
     if (liveError) {
-      console.error("Could not promote rollback version:", liveError.message);
+      logRouteError(request, "could_not_promote_rollback_version", { error: liveError.message });
       return jsonError("Database error", 500);
     }
 
@@ -86,7 +87,7 @@ export const POST = withApiErrors(
       .update({ live_version: n })
       .eq("id", room.id);
     if (roomError) {
-      console.error("Could not update live_version:", roomError.message);
+      logRouteError(request, "could_not_update_live_version", { error: roomError.message });
       return jsonError("Database error", 500);
     }
 

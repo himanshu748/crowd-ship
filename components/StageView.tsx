@@ -441,6 +441,7 @@ export default function StageView({ code }: { code: string }) {
     const id = window.setInterval(() => {
       const s = stateRef.current;
       if (!s || !s.room.auto_ship || activeRef.current) return;
+      if (s.circuit?.open) return;
       if (s.queue.some((f) => f.status === "shipping")) return;
       const top = s.queue
         .filter((f) => f.status === "queued")
@@ -870,6 +871,17 @@ export default function StageView({ code }: { code: string }) {
                   </strong>{" "}
                   Add it to the environment (see .env.example) before the demo —
                   ships will fail without it.
+                </div>
+              )}
+              {state.circuit?.open && (
+                <div className="mb-3 rounded-xl border border-alert/40 bg-alert/10 px-3 py-2.5 text-xs leading-relaxed text-alert">
+                  <strong className="font-bold">
+                    Nexus circuit open — auto-ship paused.
+                  </strong>{" "}
+                  {state.circuit.consecutive_failures} consecutive Nexus failures.
+                  {state.circuit.open_until
+                    ? ` Auto-ship resumes at ${new Date(state.circuit.open_until).toLocaleTimeString()}.`
+                    : " Auto-ship resumes after 60 s."}
                 </div>
               )}
               {!hostKey && (

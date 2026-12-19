@@ -1,4 +1,9 @@
-import { chat, NexusConfigError } from "./nexus";
+import {
+  chat,
+  NexusConfigError,
+  type ChatOptions,
+  type ChatResult,
+} from "./nexus";
 import {
   buildGateMessages,
   gateRetryMessage,
@@ -28,16 +33,23 @@ export type RunGateInput = {
   liveAppTitle: string;
   suggestion: string;
   queuedFeatures: QueuedFeatureRef[];
+  requestId?: string | null;
 };
 
+export type GateChatFn = (options: ChatOptions) => Promise<ChatResult>;
+
 /**
- * Run the Nexus Auto gate on one suggestion. Calls the model up to twice:
- * a second attempt (with the bad output fed back) when the response is not
- * valid strict JSON or names an unknown merge target. If both attempts fail,
- * or the model call itself fails, the suggestion is left for the host with
- * reason "review later". A missing FIREWORKS_API_KEY throws NexusConfigError.
+ * Run the Nexus Auto gate on one suggestion using an injected chat function.
+ * Calls the model up to twice: a second attempt (with the bad output fed
+ * back) when the response is not valid strict JSON, fails schema validation,
+ * or names an unknown merge target. If both attempts fail, or the model call
+ * itself fails, the suggestion is left for the host with reason
+ * "review later". A missing FIREWORKS_API_KEY throws NexusConfigError.
  */
-export async function runGate(input: RunGateInput): Promise<GateOutcome> {
+export async function runGateWith(
+  input: RunGateInput,
+  chatFn: GateChatFn,
+): Promise<GateOutcome> {
   let messages: PromptMessage[] = buildGateMessages({
     seedDescription: input.seedDescription,
     liveAppTitle: input.liveAppTitle,
@@ -49,7 +61,7 @@ export async function runGate(input: RunGateInput): Promise<GateOutcome> {
   for (let attempt = 0; attempt < 2; attempt++) {
     let text: string;
     try {
-      const result = await chat({
+      const result = await chatFn({
         kind: "gate",
         messages,
         maxTokens: GATE_MAX_TOKENS,
@@ -58,6 +70,7 @@ export async function runGate(input: RunGateInput): Promise<GateOutcome> {
         roomId: input.roomId,
         featureId: input.featureId,
         versionN: null,
+        requestId: input.requestId ?? null,
       });
       text = result.text;
     } catch (error) {
@@ -76,12 +89,14 @@ export async function runGate(input: RunGateInput): Promise<GateOutcome> {
       };
     }
     if (attempt === 0) {
-      messages = [
-        ...messages,
-        ...gateRetryMessage(text),
-      ];
+      messages = [...messages, ...gateRetryMessage(text)];
     }
   }
 
   return { verdict: "pending", reason: REVIEW_LATER, title: null };
+}
+
+/** Run the Nexus Auto gate on one suggestion using the shared client. */
+export async function runGate(input: RunGateInput): Promise<GateOutcome> {
+  return runGateWith(input, chat);
 }

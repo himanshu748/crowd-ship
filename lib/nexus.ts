@@ -1,7 +1,14 @@
 import "server-only";
 import OpenAI from "openai";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import { checkRoomTokenBudget, type TokenBudgetDb } from "./budget";
+import {
+  recordNexusFailure,
+  recordNexusSuccess,
+  type CircuitDb,
+} from "./circuit";
 import { getDb } from "./db";
+import { logEvent, newRequestId } from "./log";
 
 /** Nexus Auto: Fireworks' OpenAI-compatible endpoint that routes each call to the best model. */
 export const NEXUS_BASE_URL = "https://api.fireworks.ai/inference/v1";
@@ -19,6 +26,41 @@ export class NexusConfigError extends Error {
     );
     this.name = "NexusConfigError";
   }
+}
+
+/** Thrown when a room has used its hourly output-token budget. */
+export class NexusBudgetError extends Error {
+  used: number;
+  budget: number;
+  constructor(used = 0, budget = 0) {
+    super(
+      `Hourly Nexus token budget reached for this room (${used}/${budget} tokens). Try again later.`,
+    );
+    this.name = "NexusBudgetError";
+    this.used = used;
+    this.budget = budget;
+  }
+}
+
+/** Retry policy for Nexus calls: max 2 retries on 429 and 5xx only. */
+export const MAX_NEXUS_RETRIES = 2;
+export const RETRY_BASE_MS = 250;
+export const RETRY_MAX_MS = 4_000;
+
+/** True only for HTTP 429 and 5xx responses (never other 4xx). */
+export function isRetryableStatus(status: number | null): boolean {
+  return status === 429 || (status !== null && status >= 500 && status <= 599);
+}
+
+/** Exponential backoff with jitter (50%-100% of the exponential step). */
+export function retryDelayMs(
+  attempt: number,
+  random: () => number = Math.random,
+  baseMs: number = RETRY_BASE_MS,
+): number {
+  const exponential = baseMs * 2 ** attempt;
+  const jitter = 0.5 + random() * 0.5;
+  return Math.min(RETRY_MAX_MS, Math.round(exponential * jitter));
 }
 
 let client: OpenAI | null = null;
@@ -57,6 +99,8 @@ export type ChatOptions = {
   roomId: string;
   featureId?: string | null;
   versionN?: number | null;
+  /** Request id propagated into the turns row (generated when absent). */
+  requestId?: string | null;
 };
 
 export type ChatResult = {
@@ -79,6 +123,8 @@ export type TurnRecordFields = {
   ok: boolean;
   /** Short, secret-free error description on failed turns; null on success. */
   error: string | null;
+  /** Request id that caused this turn. */
+  requestId?: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -303,9 +349,15 @@ async function recordTurn(
       tps: fields.tps,
       ok: fields.ok,
       error: fields.error,
+      request_id: fields.requestId ?? options.requestId ?? null,
     });
   } catch (error) {
-    console.error("Could not record turn:", error);
+    logEvent("error", "turn_record_failed", {
+      request_id: fields.requestId ?? options.requestId ?? null,
+      room_id: options.roomId,
+      kind: options.kind,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
@@ -313,134 +365,220 @@ async function recordTurn(
 // Chat
 // ---------------------------------------------------------------------------
 
+export type ChatRuntime = {
+  /** Injectable sleep/random for deterministic retry tests. */
+  sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
+  retryBaseMs?: number;
+};
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * One Nexus Auto call with full turn telemetry, using the supplied client.
  * Measures latency, first-token time, output tokens (from usage, or
- * characters/4 if missing) and tokens/sec, and records a turn row with the
+ * characters/4 if missing) and tokens/sec, and records one turn row with the
  * served model name (or a secret-free error description on failure).
+ *
+ * Retries up to MAX_NEXUS_RETRIES (2) times with exponential backoff + jitter
+ * on 429 and 5xx responses only; other 4xx responses fail immediately. A
+ * stream that has already emitted tokens is never retried (to avoid duplicate
+ * tokens).
  */
 export async function chatWithClient(
   nexus: NexusClient,
   options: ChatOptions,
   record: (fields: TurnRecordFields) => Promise<void> | void = () => {},
+  runtime: ChatRuntime = {},
 ): Promise<ChatResult> {
   const started = performance.now();
+  const sleep = runtime.sleep ?? defaultSleep;
+  const random = runtime.random ?? Math.random;
+  const retryBaseMs = runtime.retryBaseMs ?? RETRY_BASE_MS;
+  const requestId = options.requestId?.trim() || newRequestId();
+  const maxAttempts = MAX_NEXUS_RETRIES + 1;
+  let lastError: unknown = null;
 
-  try {
-    const params = buildChatParams(options);
-    const requestOptions = buildRequestOptions(options.timeoutMs);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let emittedToken = false;
+    try {
+      const params = buildChatParams(options);
+      const requestOptions = buildRequestOptions(options.timeoutMs);
 
-    if (options.stream) {
-      const stream = (await nexus.chat.completions.create(
-        params,
-        requestOptions,
-      )) as AsyncIterable<NexusStreamChunk>;
+      if (options.stream) {
+        const stream = (await nexus.chat.completions.create(
+          params,
+          requestOptions,
+        )) as AsyncIterable<NexusStreamChunk>;
 
-      let text = "";
-      let model = "";
-      let usageTokens: number | null = null;
-      let firstTokenMs = 0;
-      let lastTokenMs = 0;
+        let text = "";
+        let model = "";
+        let usageTokens: number | null = null;
+        let firstTokenMs = 0;
+        let lastTokenMs = 0;
 
-      for await (const chunk of stream) {
-        if (!model && chunk.model) model = chunk.model;
-        const delta = chunk.choices?.[0]?.delta?.content ?? "";
-        if (delta) {
-          const now = performance.now();
-          if (!firstTokenMs) firstTokenMs = now - started;
-          lastTokenMs = now;
-          text += delta;
-          options.onToken?.(delta);
+        for await (const chunk of stream) {
+          if (!model && chunk.model) model = chunk.model;
+          const delta = chunk.choices?.[0]?.delta?.content ?? "";
+          if (delta) {
+            const now = performance.now();
+            if (!firstTokenMs) firstTokenMs = now - started;
+            lastTokenMs = now;
+            text += delta;
+            emittedToken = true;
+            options.onToken?.(delta);
+          }
+          if (chunk.usage?.completion_tokens != null) {
+            usageTokens = chunk.usage.completion_tokens;
+          }
         }
-        if (chunk.usage?.completion_tokens != null) {
-          usageTokens = chunk.usage.completion_tokens;
-        }
+
+        const latencyMs = Math.round(performance.now() - started);
+        if (!firstTokenMs) firstTokenMs = latencyMs;
+        if (!lastTokenMs) lastTokenMs = latencyMs;
+        const outputTokens = usageTokens ?? estimateTokens(text);
+        // Tokens per second from first token to last token; fall back to the
+        // whole span when everything arrives in a single chunk.
+        let spanMs = lastTokenMs - firstTokenMs;
+        if (spanMs < 50) spanMs = latencyMs;
+        const tps = spanMs > 0 ? round1(outputTokens / (spanMs / 1000)) : 0;
+
+        const result: ChatResult = {
+          text,
+          model: model || NEXUS_MODEL,
+          latencyMs,
+          firstTokenMs: Math.round(firstTokenMs),
+          outputTokens,
+          tps,
+          streamed: true,
+        };
+        await record({
+          model: result.model,
+          latencyMs,
+          outputTokens,
+          tps,
+          ok: true,
+          error: null,
+          requestId,
+        });
+        return result;
       }
 
+      const response = (await nexus.chat.completions.create(
+        params,
+        requestOptions,
+      )) as NexusCompletion;
+
       const latencyMs = Math.round(performance.now() - started);
-      if (!firstTokenMs) firstTokenMs = latencyMs;
-      if (!lastTokenMs) lastTokenMs = latencyMs;
-      const outputTokens = usageTokens ?? estimateTokens(text);
-      // Tokens per second from first token to last token; fall back to the
-      // whole span when everything arrives in a single chunk.
-      let spanMs = lastTokenMs - firstTokenMs;
-      if (spanMs < 50) spanMs = latencyMs;
-      const tps = spanMs > 0 ? round1(outputTokens / (spanMs / 1000)) : 0;
+      const text = response.choices?.[0]?.message?.content ?? "";
+      const model = response.model || NEXUS_MODEL;
+      const outputTokens =
+        response.usage?.completion_tokens ?? estimateTokens(text);
+      const tps =
+        latencyMs > 0 ? round1(outputTokens / (latencyMs / 1000)) : 0;
 
       const result: ChatResult = {
         text,
-        model: model || NEXUS_MODEL,
+        model,
         latencyMs,
-        firstTokenMs: Math.round(firstTokenMs),
+        firstTokenMs: latencyMs,
         outputTokens,
         tps,
-        streamed: true,
+        streamed: false,
       };
       await record({
-        model: result.model,
+        model,
         latencyMs,
         outputTokens,
         tps,
         ok: true,
         error: null,
+        requestId,
       });
       return result;
+    } catch (error) {
+      if (error instanceof NexusConfigError) throw error;
+      lastError = error;
+      const status = getHttpStatus(error);
+      const canRetry =
+        attempt < MAX_NEXUS_RETRIES &&
+        isRetryableStatus(status) &&
+        !emittedToken;
+      if (!canRetry) break;
+      await sleep(retryDelayMs(attempt, random, retryBaseMs));
     }
+  }
 
-    const response = (await nexus.chat.completions.create(
-      params,
-      requestOptions,
-    )) as NexusCompletion;
+  const latencyMs = Math.round(performance.now() - started);
+  await record({
+    model: null,
+    latencyMs,
+    outputTokens: 0,
+    tps: 0,
+    ok: false,
+    error: describeNexusError(lastError, process.env.FIREWORKS_API_KEY),
+    requestId,
+  });
+  throw lastError;
+}
 
-    const latencyMs = Math.round(performance.now() - started);
-    const text = response.choices?.[0]?.message?.content ?? "";
-    const model = response.model || NEXUS_MODEL;
-    const outputTokens =
-      response.usage?.completion_tokens ?? estimateTokens(text);
-    const tps =
-      latencyMs > 0 ? round1(outputTokens / (latencyMs / 1000)) : 0;
+/**
+ * One Nexus Auto call with turn telemetry, using the shared client.
+ * Enforces the per-room hourly token budget, records the circuit breaker
+ * outcome and always propagates a request id into the turn row.
+ */
+export async function chat(options: ChatOptions): Promise<ChatResult> {
+  const nexus = getNexus(); // throws NexusConfigError before any call
+  const requestId = options.requestId?.trim() || newRequestId();
+  const chatOptions: ChatOptions = { ...options, requestId };
+  const db = getDb();
 
-    const result: ChatResult = {
-      text,
-      model,
-      latencyMs,
-      firstTokenMs: latencyMs,
-      outputTokens,
-      tps,
-      streamed: false,
-    };
-    await record({
-      model,
-      latencyMs,
-      outputTokens,
-      tps,
-      ok: true,
-      error: null,
-    });
-    return result;
-  } catch (error) {
-    if (error instanceof NexusConfigError) throw error;
-    const latencyMs = Math.round(performance.now() - started);
-    await record({
+  const budget = await checkRoomTokenBudget(
+    db as unknown as TokenBudgetDb,
+    options.roomId,
+    Date.now(),
+  );
+  if (!budget.allowed) {
+    const error = new NexusBudgetError(budget.used, budget.budget);
+    await recordTurn(chatOptions, {
       model: null,
-      latencyMs,
+      latencyMs: 0,
       outputTokens: 0,
       tps: 0,
       ok: false,
       error: describeNexusError(error, process.env.FIREWORKS_API_KEY),
+      requestId,
     });
     throw error;
   }
-}
 
-/** One Nexus Auto call with turn telemetry, using the shared client. */
-export async function chat(options: ChatOptions): Promise<ChatResult> {
-  const nexus = getNexus(); // throws NexusConfigError before any call
-  return chatWithClient(
-    nexus as unknown as NexusClient,
-    options,
-    (fields) => recordTurn(options, fields),
-  );
+  try {
+    const result = await chatWithClient(
+      nexus as unknown as NexusClient,
+      chatOptions,
+      (fields) => recordTurn(chatOptions, fields),
+    );
+    await recordNexusSuccess(
+      db as unknown as CircuitDb,
+      options.roomId,
+      Date.now(),
+    );
+    return result;
+  } catch (error) {
+    if (
+      !(error instanceof NexusConfigError) &&
+      !(error instanceof NexusBudgetError)
+    ) {
+      await recordNexusFailure(
+        db as unknown as CircuitDb,
+        options.roomId,
+        Date.now(),
+      );
+    }
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------------------

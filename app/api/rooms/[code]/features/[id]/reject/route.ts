@@ -8,6 +8,7 @@ import {
   parseRoomCode,
   RejectBodySchema,
 } from "@/lib/validation";
+import { logRouteError } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
@@ -67,7 +68,7 @@ export const POST = withApiErrors(
       .eq("room_id", auth.room.id)
       .maybeSingle();
     if (featureError) {
-      console.error("Could not load feature for reject:", featureError.message);
+      logRouteError(request, "could_not_load_feature_for_reject", { error: featureError.message });
       return jsonError("Database error", 500);
     }
     if (!featureData) {
@@ -86,7 +87,7 @@ export const POST = withApiErrors(
       .select(FEATURE_COLUMNS)
       .single();
     if (updateError || !updated) {
-      console.error("Could not reject feature:", updateError?.message);
+      logRouteError(request, "could_not_reject_feature", { error: updateError?.message });
       return jsonError("Database error", 500);
     }
 

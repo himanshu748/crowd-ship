@@ -46,11 +46,24 @@ export type RoomState = {
   }[];
   viewers: number;
   nexus_configured: boolean;
+  circuit?: {
+    open: boolean;
+    open_until: string | null;
+    consecutive_failures: number;
+  };
+};
+
+type StateEventData = {
+  type?: string;
+  changes?: Partial<RoomState>;
+  full?: boolean;
 };
 
 /**
- * Poll the room state every 1.5 s. When `voterId` is given, each poll doubles
- * as a presence heartbeat so the stage can count who is watching.
+ * Live room state: Server-Sent Events first (GET /events), falling back to
+ * 1.5 s polling of GET /state if SSE fails or is unavailable. When `voterId`
+ * is given, the connection doubles as a presence heartbeat so the stage can
+ * count who is watching.
  */
 export function useRoomState(code: string, voterId?: string | null) {
   const [state, setState] = useState<RoomState | null>(null);
@@ -59,31 +72,111 @@ export function useRoomState(code: string, voterId?: string | null) {
   useEffect(() => {
     let alive = true;
     const query = voterId ? `?voter=${encodeURIComponent(voterId)}` : "";
-    async function poll() {
-      try {
-        const res = await fetch(
-          `/api/rooms/${encodeURIComponent(code)}/state${query}`,
-          { cache: "no-store" },
-        );
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          if (alive) setError(body.error ?? `Error ${res.status}`);
-          return;
-        }
-        const data = (await res.json()) as RoomState;
-        if (alive) {
-          setState(data);
-          setError(null);
-        }
-      } catch {
-        if (alive) setError("Connection lost");
+
+    let source: EventSource | null = null;
+    let pollTimer: number | null = null;
+    let polling = false;
+    let sseOpened = false;
+    let sseFailures = 0;
+
+    const applyChanges = (changes: Partial<RoomState>, full: boolean) => {
+      if (!alive) return;
+      setState((prev) => {
+        if (full || !prev) return changes as RoomState;
+        return { ...prev, ...changes };
+      });
+      setError(null);
+    };
+
+    const stopSse = () => {
+      if (source) {
+        source.close();
+        source = null;
       }
-    }
-    poll();
-    const id = setInterval(poll, 1500);
+    };
+
+    const startPolling = () => {
+      if (polling || !alive) return;
+      polling = true;
+      stopSse();
+
+      async function poll() {
+        try {
+          const res = await fetch(
+            `/api/rooms/${encodeURIComponent(code)}/state${query}`,
+            { cache: "no-store" },
+          );
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            if (alive) setError(body.error ?? `Error ${res.status}`);
+            return;
+          }
+          const data = (await res.json()) as RoomState;
+          if (alive) {
+            setState(data);
+            setError(null);
+          }
+        } catch {
+          if (alive) setError("Connection lost");
+        }
+      }
+
+      void poll();
+      pollTimer = window.setInterval(() => void poll(), 1500);
+    };
+
+    const startSse = () => {
+      if (typeof EventSource === "undefined") {
+        startPolling();
+        return;
+      }
+      try {
+        source = new EventSource(
+          `/api/rooms/${encodeURIComponent(code)}/events${query}`,
+        );
+      } catch {
+        startPolling();
+        return;
+      }
+
+      source.addEventListener("state", (event) => {
+        sseOpened = true;
+        sseFailures = 0;
+        try {
+          const data = JSON.parse(
+            (event as MessageEvent).data,
+          ) as StateEventData;
+          if (data?.changes && typeof data.changes === "object") {
+            applyChanges(data.changes, Boolean(data.full));
+          }
+        } catch {
+          // Ignore a malformed frame; the stream continues.
+        }
+      });
+
+      source.onopen = () => {
+        sseOpened = true;
+        sseFailures = 0;
+      };
+
+      source.onerror = () => {
+        if (!alive) return;
+        sseFailures += 1;
+        // The server closes the stream cleanly after ~55 s and EventSource
+        // reconnects with Last-Event-ID. Only fall back to polling when SSE
+        // never opened or keeps failing.
+        if (!sseOpened || sseFailures >= 2) {
+          startPolling();
+        }
+      };
+    };
+
+    startSse();
+
     return () => {
       alive = false;
-      clearInterval(id);
+      stopSse();
+      if (pollTimer != null) window.clearInterval(pollTimer);
     };
   }, [code, voterId]);
 

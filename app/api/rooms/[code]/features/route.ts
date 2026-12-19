@@ -2,21 +2,32 @@ import { NextResponse } from "next/server";
 import { jsonError, withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { runGate } from "@/lib/gate";
+import {
+  claimIdempotency,
+  completeIdempotency,
+  normalizeIdempotencyKey,
+  releaseIdempotency,
+  type IdempotencyDb,
+} from "@/lib/idempotency";
+import { getRequestId, logEvent } from "@/lib/log";
 import { NexusConfigError } from "@/lib/nexus";
+import {
+  consumeRateLimit,
+  SUGGESTION_RATE_LIMIT,
+  type RateLimitDb,
+} from "@/lib/ratelimit";
 import { SEEDS } from "@/lib/seed-meta";
 import {
   fallbackTitle,
   MAX_SUGGESTION_CHARS,
   NewFeatureBodySchema,
+  type NewFeatureBody,
 } from "@/lib/suggestions";
 import { parseRoomCode } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 // The gate can retry once, so worst case is two 15 s model calls.
 export const maxDuration = 60;
-
-const RATE_LIMIT = 3;
-const RATE_WINDOW_MS = 5 * 60 * 1000;
 
 const FEATURE_COLUMNS =
   "id, title, raw_text, author, status, votes, reason, version_n, created_at";
@@ -33,56 +44,38 @@ type FeatureRow = {
   created_at: string;
 };
 
-export const POST = withApiErrors(
-  async (
-    request: Request,
-    { params }: { params: Promise<{ code: string }> },
-  ) => {
-  const { code: rawCode } = await params;
-  const code = parseRoomCode(rawCode);
-  if (!code) return jsonError("Invalid room code", 400);
+type RoomRow = { id: string; title: string; seed: string };
 
-  let parsed;
-  try {
-    parsed = NewFeatureBodySchema.safeParse(await request.json());
-  } catch {
-    return jsonError("Invalid JSON body", 400);
-  }
-  if (!parsed.success) {
-    return jsonError(
-      `Suggestion must be 1-${MAX_SUGGESTION_CHARS} characters (after cleaning), with a voterId`,
-      400,
-    );
-  }
-  const { text, author, voterId } = parsed.data;
+type RouteResult = {
+  status: number;
+  body: Record<string, unknown>;
+  headers?: Record<string, string>;
+};
 
-  const db = getDb();
+async function processNewFeature(
+  db: ReturnType<typeof getDb>,
+  room: RoomRow,
+  data: NewFeatureBody,
+  requestId: string,
+): Promise<RouteResult> {
+  const { text, author, voterId } = data;
 
-  const { data: roomData, error: roomError } = await db
-    .from("rooms")
-    .select("id, title, seed")
-    .eq("code", code)
-    .maybeSingle();
-  if (roomError) {
-    return jsonError("Database error", 500);
+  // Rate limit backed by Postgres: max 3 suggestions per voter per 5 minutes.
+  const rate = await consumeRateLimit(db as unknown as RateLimitDb, {
+    scope: SUGGESTION_RATE_LIMIT.scope,
+    subject: voterId,
+    limit: SUGGESTION_RATE_LIMIT.limit,
+    windowSeconds: SUGGESTION_RATE_LIMIT.windowSeconds,
+  });
+  if (!rate.ok) {
+    return { status: 500, body: { error: "Database error" } };
   }
-  if (!roomData) {
-    return jsonError("Room not found", 404);
-  }
-  const room = roomData as { id: string; title: string; seed: string };
-
-  // Rate limit: max 3 suggestions per voterId per 5 minutes.
-  const cutoff = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
-  const { count, error: countError } = await db
-    .from("features")
-    .select("id", { count: "exact", head: true })
-    .eq("voter_id", voterId)
-    .gte("created_at", cutoff);
-  if (countError) {
-    return jsonError("Database error", 500);
-  }
-  if ((count ?? 0) >= RATE_LIMIT) {
-    return jsonError("That's 3 ideas in 5 minutes — give the crowd a chance!", 429);
+  if (!rate.allowed) {
+    return {
+      status: 429,
+      body: { error: SUGGESTION_RATE_LIMIT.message },
+      headers: { "Retry-After": String(rate.retryAfterSeconds) },
+    };
   }
 
   // Insert as pending while the gate runs.
@@ -100,7 +93,7 @@ export const POST = withApiErrors(
     .select(FEATURE_COLUMNS)
     .single();
   if (insertError || !featureData) {
-    return jsonError("Could not save the suggestion", 500);
+    return { status: 500, body: { error: "Could not save the suggestion" } };
   }
   const feature = featureData as FeatureRow;
 
@@ -114,7 +107,7 @@ export const POST = withApiErrors(
     .order("created_at", { ascending: true })
     .limit(30);
   if (queuedError) {
-    return jsonError("Database error", 500);
+    return { status: 500, body: { error: "Database error" } };
   }
   const queued = (queuedData ?? []) as { id: string; title: string }[];
 
@@ -132,6 +125,7 @@ export const POST = withApiErrors(
       liveAppTitle: room.title,
       suggestion: text,
       queuedFeatures: queued,
+      requestId,
     });
   } catch (error) {
     if (error instanceof NexusConfigError) {
@@ -140,13 +134,20 @@ export const POST = withApiErrors(
         .from("features")
         .update({ reason: "review later" })
         .eq("id", feature.id);
-      return NextResponse.json(
-        { error: error.message, feature: { ...feature, reason: "review later" } },
-        { status: 503 },
-      );
+      return {
+        status: 503,
+        body: {
+          error: error.message,
+          feature: { ...feature, reason: "review later" },
+        },
+      };
     }
-    console.error("Gate failed unexpectedly:", error);
-    return jsonError("Gate failed", 500);
+    logEvent("error", "gate_failed", {
+      request_id: requestId,
+      room_id: room.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { status: 500, body: { error: "Gate failed" } };
   }
 
   if (outcome.verdict === "pending") {
@@ -156,10 +157,10 @@ export const POST = withApiErrors(
       .eq("id", feature.id)
       .select(FEATURE_COLUMNS)
       .single();
-    return NextResponse.json(
-      { feature: (updated as FeatureRow | null) ?? feature },
-      { status: 201 },
-    );
+    return {
+      status: 201,
+      body: { feature: (updated as FeatureRow | null) ?? feature },
+    };
   }
 
   if (outcome.verdict === "merge" && outcome.mergeInto) {
@@ -172,7 +173,7 @@ export const POST = withApiErrors(
         p_voter: voterId,
       });
       if (voteError) {
-        return jsonError("Database error", 500);
+        return { status: 500, body: { error: "Database error" } };
       }
       const { data: updated, error: updateError } = await db
         .from("features")
@@ -185,9 +186,9 @@ export const POST = withApiErrors(
         .select(FEATURE_COLUMNS)
         .single();
       if (updateError || !updated) {
-        return jsonError("Database error", 500);
+        return { status: 500, body: { error: "Database error" } };
       }
-      return NextResponse.json({ feature: updated }, { status: 201 });
+      return { status: 201, body: { feature: updated } };
     }
     // The merge target left the queue (shipped, rejected) while we were
     // gating: keep the idea as its own queued feature instead of losing it.
@@ -205,8 +206,117 @@ export const POST = withApiErrors(
     .select(FEATURE_COLUMNS)
     .single();
   if (updateError || !updated) {
-    return jsonError("Database error", 500);
+    return { status: 500, body: { error: "Database error" } };
   }
-  return NextResponse.json({ feature: updated }, { status: 201 });
+  return { status: 201, body: { feature: updated } };
+}
+
+export const POST = withApiErrors(
+  async (
+    request: Request,
+    { params }: { params: Promise<{ code: string }> },
+  ) => {
+    const { code: rawCode } = await params;
+    const code = parseRoomCode(rawCode);
+    if (!code) return jsonError("Invalid room code", 400);
+
+    let parsed;
+    try {
+      parsed = NewFeatureBodySchema.safeParse(await request.json());
+    } catch {
+      return jsonError("Invalid JSON body", 400);
+    }
+    if (!parsed.success) {
+      return jsonError(
+        `Suggestion must be 1-${MAX_SUGGESTION_CHARS} characters (after cleaning), with a voterId`,
+        400,
+      );
+    }
+
+    const db = getDb();
+    const requestId = getRequestId(request);
+
+    const { data: roomData, error: roomError } = await db
+      .from("rooms")
+      .select("id, title, seed")
+      .eq("code", code)
+      .maybeSingle();
+    if (roomError) {
+      return jsonError("Database error", 500);
+    }
+    if (!roomData) {
+      return jsonError("Room not found", 404);
+    }
+    const room = roomData as RoomRow;
+
+    // Optional Idempotency-Key: repeated keys within 10 minutes replay the
+    // first result instead of creating a second feature.
+    const rawKey = request.headers.get("idempotency-key");
+    let idempotencyKey: string | null = null;
+    if (rawKey != null && rawKey.trim() !== "") {
+      idempotencyKey = normalizeIdempotencyKey(rawKey);
+      if (!idempotencyKey) {
+        return jsonError("Invalid Idempotency-Key header", 400);
+      }
+    }
+    const scope = `features:${code}`;
+    let claimed = false;
+    if (idempotencyKey) {
+      const claim = await claimIdempotency(
+        db as unknown as IdempotencyDb,
+        scope,
+        idempotencyKey,
+      );
+      if (claim.state === "error") {
+        return jsonError("Database error", 500);
+      }
+      if (claim.state === "replay") {
+        return NextResponse.json(claim.body, { status: claim.status });
+      }
+      if (claim.state === "pending") {
+        return jsonError(
+          "A request with this Idempotency-Key is still in progress",
+          409,
+        );
+      }
+      claimed = true;
+    }
+
+    let result: RouteResult;
+    try {
+      result = await processNewFeature(db, room, parsed.data, requestId);
+    } catch (error) {
+      if (idempotencyKey && claimed) {
+        await releaseIdempotency(
+          db as unknown as IdempotencyDb,
+          scope,
+          idempotencyKey,
+        );
+      }
+      throw error;
+    }
+
+    if (idempotencyKey && claimed) {
+      if (result.status >= 500) {
+        await releaseIdempotency(
+          db as unknown as IdempotencyDb,
+          scope,
+          idempotencyKey,
+        );
+      } else {
+        await completeIdempotency(
+          db as unknown as IdempotencyDb,
+          scope,
+          idempotencyKey,
+          result.status,
+          result.body,
+        );
+      }
+    }
+
+    return NextResponse.json(result.body, {
+      status: result.status,
+      headers: result.headers,
+    });
   },
 );

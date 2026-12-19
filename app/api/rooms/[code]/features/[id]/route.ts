@@ -3,6 +3,7 @@ import { jsonError, withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { requireHost } from "@/lib/host-auth";
 import { parseFeatureId, parseRoomCode } from "@/lib/validation";
+import { logRouteError } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ export const DELETE = withApiErrors(
       .select("id")
       .maybeSingle();
     if (error) {
-      console.error("Could not delete feature:", error.message);
+      logRouteError(request, "could_not_delete_feature", { error: error.message });
       return jsonError("Database error", 500);
     }
     if (!data) {

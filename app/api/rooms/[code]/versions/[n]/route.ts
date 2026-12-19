@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { getHostRoom } from "@/lib/host-auth";
 import { verifyHostKey } from "@/lib/hostkey";
 import { parseRoomCode, parseVersionParam } from "@/lib/validation";
+import { logRouteError } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export const GET = withApiErrors(
       .eq("n", n)
       .maybeSingle();
     if (error) {
-      console.error("Could not load version:", error.message);
+      logRouteError(request, "could_not_load_version", { error: error.message });
       return jsonError("Database error", 500);
     }
     if (!data) {

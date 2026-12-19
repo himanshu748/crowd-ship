@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { checkPingRateLimit, missingEnvVars } from "@/lib/health";
 import { pingNexus, type NexusPingResult } from "@/lib/nexus";
+import { logRouteError } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +18,7 @@ let lastPingAt = 0;
  * 15 s timeout) and reports {ok, status, model, latency_ms, error}. Pings are
  * rate limited to one per 10 seconds per instance.
  */
-export async function GET(request: Request) {
+export const GET = withApiErrors(async (request: Request) => {
   const missing_env = missingEnvVars();
   const fireworksOk = Boolean(process.env.FIREWORKS_API_KEY?.trim());
 
@@ -33,13 +35,13 @@ export async function GET(request: Request) {
         .select("id", { head: true, count: "exact" })
         .limit(1);
       if (error) {
-        console.error("Health DB check failed:", error.message);
+        logRouteError(request, "health_db_check_failed", { error: error.message });
         database = { ok: false, error: "Database query failed" };
       } else {
         database = { ok: true };
       }
     } catch (error) {
-      console.error("Health DB check failed:", error);
+      logRouteError(request, "health_db_check_failed", { error: error });
       database = { ok: false, error: "Database check failed" };
     }
   }
@@ -84,4 +86,4 @@ export async function GET(request: Request) {
     },
     { status: ok ? 200 : 503 },
   );
-}
+});

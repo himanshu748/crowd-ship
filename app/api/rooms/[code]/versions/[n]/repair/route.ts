@@ -3,6 +3,7 @@ import { jsonError, withApiErrors } from "@/lib/api";
 import { checkHtml } from "@/lib/checks";
 import { getDb } from "@/lib/db";
 import { requireHost } from "@/lib/host-auth";
+import { getRequestId } from "@/lib/log";
 import { chat, NexusConfigError } from "@/lib/nexus";
 import {
   buildRepairMessages,
@@ -11,6 +12,7 @@ import {
 } from "@/lib/prompts";
 import { failureReason, nextVersionN, sseStream } from "@/lib/ship";
 import { parseRoomCode, parseVersionParam } from "@/lib/validation";
+import { logEvent, logRouteError } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -50,7 +52,10 @@ async function failCandidate(input: {
     .eq("id", input.versionId)
     .eq("room_id", input.roomId);
   if (versionError) {
-    console.error("Could not mark candidate failed:", versionError.message);
+    logEvent("error", "could_not_mark_candidate_failed", {
+      room_id: input.roomId,
+      error: versionError.message,
+    });
   }
   const { error: featureError } = await db
     .from("features")
@@ -58,7 +63,10 @@ async function failCandidate(input: {
     .eq("id", input.featureId)
     .eq("room_id", input.roomId);
   if (featureError) {
-    console.error("Could not mark feature failed:", featureError.message);
+    logEvent("error", "could_not_mark_feature_failed", {
+      room_id: input.roomId,
+      error: featureError.message,
+    });
   }
 }
 
@@ -85,6 +93,8 @@ export const POST = withApiErrors(
     const auth = await requireHost(request, code);
     if (auth.error) return auth.error;
     const room = auth.room;
+    const requestId = getRequestId(request);
+    const route = `/api/rooms/${code}/versions/${n}/repair`;
 
     let parsed;
     try {
@@ -113,7 +123,7 @@ export const POST = withApiErrors(
       .eq("n", n)
       .maybeSingle();
     if (versionError) {
-      console.error("Could not load candidate for repair:", versionError.message);
+      logRouteError(request, "could_not_load_candidate_for_repair", { error: versionError.message });
       return jsonError("Database error", 500);
     }
     if (!versionData) {
@@ -137,7 +147,7 @@ export const POST = withApiErrors(
       .eq("room_id", room.id)
       .maybeSingle();
     if (featureError) {
-      console.error("Could not load feature for repair:", featureError.message);
+      logRouteError(request, "could_not_load_feature_for_repair", { error: featureError.message });
       return jsonError("Database error", 500);
     }
     if (!featureData) {
@@ -156,7 +166,7 @@ export const POST = withApiErrors(
       .eq("feature_id", feature.id)
       .eq("kind", "repair");
     if (countError) {
-      console.error("Could not count repair turns:", countError.message);
+      logRouteError(request, "could_not_count_repair_turns", { error: countError.message });
       return jsonError("Database error", 500);
     }
     if ((repairCount ?? 0) >= 1) {
@@ -167,16 +177,19 @@ export const POST = withApiErrors(
         versionId: version.id,
         reason,
       });
-      return sseStream(async (send) => {
-        send({ type: "failed", reason });
-      });
+      return sseStream(
+        async (send) => {
+          send({ type: "failed", reason });
+        },
+        { requestId, route },
+      );
     }
 
     let newN: number;
     try {
       newN = await nextVersionN(room.id);
     } catch (error) {
-      console.error("Could not reserve version number:", error);
+      logRouteError(request, "could_not_reserve_version_number", { error: error });
       return jsonError("Database error", 500);
     }
 
@@ -201,6 +214,7 @@ export const POST = withApiErrors(
           roomId: room.id,
           featureId: feature.id,
           versionN: n,
+          requestId,
         });
         repairText = repairResult.text;
         send({
@@ -257,10 +271,7 @@ export const POST = withApiErrors(
         status: "candidate",
       });
       if (retireError || insertError) {
-        console.error(
-          "Could not save repaired candidate:",
-          retireError?.message ?? insertError?.message,
-        );
+        logRouteError(request, "could_not_save_repaired_candidate", { error: retireError?.message ?? insertError?.message, });
         const reason = "Could not save repaired candidate";
         await failCandidate({
           roomId: room.id,
@@ -273,6 +284,6 @@ export const POST = withApiErrors(
       }
 
       send({ type: "candidate", n: newN });
-    });
+    }, { requestId, route });
   },
 );

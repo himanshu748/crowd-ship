@@ -6,6 +6,7 @@ import { generateHostKey, hashHostKey } from "@/lib/hostkey";
 import { generateRoomCode } from "@/lib/roomcode";
 import { SEED_IDS, type SeedId } from "@/lib/seed-meta";
 import { readSeedHtml } from "@/lib/seeds";
+import { logRouteError } from "@/lib/log";
 
 const CreateRoomBody = z.object({
   title: z.string().trim().min(1).max(80),
@@ -52,7 +53,7 @@ export const POST = withApiErrors(async (request: Request) => {
     }
     // 23505 = unique_violation on code; retry with a new code.
     if (error && error.code !== "23505") {
-      console.error("Could not create room:", error.message);
+      logRouteError(request, "could_not_create_room", { error: error.message });
       return jsonError("Could not create room", 500);
     }
   }
@@ -70,7 +71,7 @@ export const POST = withApiErrors(async (request: Request) => {
   });
 
   if (versionError) {
-    console.error("Could not create seed version:", versionError.message);
+    logRouteError(request, "could_not_create_seed_version", { error: versionError.message });
     await db.from("rooms").delete().eq("id", roomId);
     return jsonError("Could not create seed version", 500);
   }

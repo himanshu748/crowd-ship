@@ -1,5 +1,6 @@
 import "server-only";
 import { getDb } from "./db";
+import { logEvent } from "./log";
 import { stripControlChars } from "./prompts";
 
 /** Events streamed by the ship and repair endpoints (Server-Sent Events). */
@@ -19,14 +20,22 @@ export type ShipStreamEvent =
 
 export type SendEvent = (event: ShipStreamEvent) => void;
 
+export type SseStreamMeta = {
+  requestId?: string | null;
+  route?: string;
+};
+
 /** Build a Server-Sent Events response that runs `handler` and closes when it finishes. */
 export function sseStream(
   handler: (send: SendEvent) => Promise<void>,
+  meta: SseStreamMeta = {},
 ): Response {
   const encoder = new TextEncoder();
+  const started = performance.now();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let closed = false;
+      let failed = false;
       const send: SendEvent = (event) => {
         if (closed) return;
         try {
@@ -38,7 +47,12 @@ export function sseStream(
       try {
         await handler(send);
       } catch (error) {
-        console.error("Ship stream error:", error);
+        failed = true;
+        logEvent("error", "sse_stream_error", {
+          request_id: meta.requestId ?? null,
+          route: meta.route ?? "unknown",
+          error: error instanceof Error ? error.message : String(error),
+        });
         send({ type: "failed", reason: "Unexpected server error" });
       } finally {
         closed = true;
@@ -47,6 +61,12 @@ export function sseStream(
         } catch {
           // Client already disconnected.
         }
+        logEvent(failed ? "error" : "info", "sse_stream_complete", {
+          request_id: meta.requestId ?? null,
+          route: meta.route ?? "unknown",
+          latency_ms: Math.round(performance.now() - started),
+          outcome: failed ? "server_error" : "ok",
+        });
       }
     },
   });
@@ -58,6 +78,13 @@ export function sseStream(
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     },
+  });
+}
+
+/** Replay stored SSE events (idempotent ship replay). */
+export function replaySseStream(events: ShipStreamEvent[]): Response {
+  return sseStream(async (send) => {
+    for (const event of events) send(event);
   });
 }
 
@@ -100,7 +127,10 @@ export async function recordShipFailure(input: {
     status: "failed",
   });
   if (versionError && versionError.code !== "23505") {
-    console.error("Could not insert failed version:", versionError);
+    logEvent("error", "failed_version_insert_error", {
+      room_id: input.roomId,
+      error: versionError.message,
+    });
   }
   const { error: featureError } = await db
     .from("features")
@@ -108,6 +138,9 @@ export async function recordShipFailure(input: {
     .eq("id", input.featureId)
     .eq("room_id", input.roomId);
   if (featureError) {
-    console.error("Could not mark feature failed:", featureError);
+    logEvent("error", "feature_fail_update_error", {
+      room_id: input.roomId,
+      error: featureError.message,
+    });
   }
 }

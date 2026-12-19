@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
-import { jsonError, withApiErrors } from "@/lib/api";
+import { jsonError, rateLimitError, withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
+import {
+  consumeRateLimit,
+  VOTE_RATE_LIMIT,
+  type RateLimitDb,
+} from "@/lib/ratelimit";
 import { VoteBodySchema } from "@/lib/suggestions";
 import { parseFeatureId, parseRoomCode } from "@/lib/validation";
+import { logRouteError } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +45,7 @@ export const POST = withApiErrors(
       .eq("code", code)
       .maybeSingle();
     if (roomError) {
-      console.error("Could not load room for vote:", roomError.message);
+      logRouteError(request, "could_not_load_room_for_vote", { error: roomError.message });
       return jsonError("Database error", 500);
     }
     if (!roomData) {
@@ -54,7 +60,7 @@ export const POST = withApiErrors(
       .eq("room_id", room.id)
       .maybeSingle();
     if (featureError) {
-      console.error("Could not load feature for vote:", featureError.message);
+      logRouteError(request, "could_not_load_feature_for_vote", { error: featureError.message });
       return jsonError("Database error", 500);
     }
     if (!featureData) {
@@ -65,13 +71,27 @@ export const POST = withApiErrors(
       return jsonError("Voting is closed for this feature", 409);
     }
 
+    // Rate limit backed by Postgres: votes per voter per minute.
+    const rate = await consumeRateLimit(db as unknown as RateLimitDb, {
+      scope: VOTE_RATE_LIMIT.scope,
+      subject: voterId,
+      limit: VOTE_RATE_LIMIT.limit,
+      windowSeconds: VOTE_RATE_LIMIT.windowSeconds,
+    });
+    if (!rate.ok) {
+      return jsonError("Database error", 500);
+    }
+    if (!rate.allowed) {
+      return rateLimitError(VOTE_RATE_LIMIT.message, rate.retryAfterSeconds);
+    }
+
     // Atomic: inserts the vote and increments votes, ignoring duplicates.
     const { data: voted, error: voteError } = await db.rpc("vote", {
       p_feature: feature.id,
       p_voter: voterId,
     });
     if (voteError) {
-      console.error("Could not record vote:", voteError.message);
+      logRouteError(request, "could_not_record_vote", { error: voteError.message });
       return jsonError("Database error", 500);
     }
 
@@ -81,7 +101,7 @@ export const POST = withApiErrors(
       .eq("id", feature.id)
       .single();
     if (freshError || !fresh) {
-      console.error("Could not read vote count:", freshError?.message);
+      logRouteError(request, "could_not_read_vote_count", { error: freshError?.message });
       return jsonError("Database error", 500);
     }
 
