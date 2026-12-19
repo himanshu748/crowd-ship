@@ -54,7 +54,7 @@ export default function HostPage() {
           href="/"
           className="inline-flex w-fit items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-ink/50 transition-colors hover:text-ink"
         >
-          I&apos;m a viewer — join with a code
+          I&apos;m a viewer? Join with a code
           <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       </main>

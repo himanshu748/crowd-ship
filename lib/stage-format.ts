@@ -62,26 +62,58 @@ export function ideaToLiveSeconds(
   return seconds;
 }
 
+function parseTimestamp(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Seconds from the ship starting to the candidate being promoted live.
+ * The start is the earliest of the first plan turn and the ship request time
+ * (whichever the data has); the end is the promotion time, falling back to the
+ * candidate version's creation time for older rows.
+ */
+export function shipToLiveSeconds(input: {
+  shipStartedAt?: string | null;
+  firstPlanTurnAt?: string | null;
+  promotedAt?: string | null;
+  versionCreatedAt?: string | null;
+}): number | null {
+  const starts = [
+    parseTimestamp(input.firstPlanTurnAt),
+    parseTimestamp(input.shipStartedAt),
+  ].filter((value): value is number => value != null);
+  if (starts.length === 0) return null;
+  const start = Math.min(...starts);
+  const end =
+    parseTimestamp(input.promotedAt) ?? parseTimestamp(input.versionCreatedAt);
+  if (end == null) return null;
+  const seconds = (end - start) / 1000;
+  if (seconds < 0) return null;
+  return seconds;
+}
+
 /** "8.4s" under a minute, "1m 12s" above. */
 export function formatDuration(seconds: number | null | undefined): string {
-  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return "—";
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return "·";
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   return `${mins}m ${String(secs).padStart(2, "0")}s`;
 }
 
-/** One decimal place for a tok/s number; em dash when unknown. */
+/** One decimal place for a tok/s number; dot when unknown. */
 export function formatTps(tps: number | string | null | undefined): string {
-  if (tps == null) return "—";
+  if (tps == null) return "·";
   const value = typeof tps === "string" ? Number(tps) : tps;
-  if (!Number.isFinite(value) || value <= 0) return "—";
+  if (!Number.isFinite(value) || value <= 0) return "·";
   return value.toFixed(1);
 }
 
-/** Latency in ms, or em dash when unknown. */
+/** Latency in ms, or dot when unknown. */
 export function formatLatency(ms: number | null | undefined): string {
-  if (ms == null || !Number.isFinite(ms) || ms < 0) return "—";
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return "·";
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`;
 }
 

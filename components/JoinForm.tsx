@@ -33,7 +33,7 @@ export default function JoinForm() {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <div
           className="relative cursor-text"
           onClick={() => inputRef.current?.focus()}
@@ -57,7 +57,7 @@ export default function JoinForm() {
             spellCheck={false}
             className="peer absolute inset-0 z-10 h-full w-full cursor-text opacity-0"
           />
-          <div className="flex items-center gap-1.5 rounded-xl peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-cool sm:gap-2">
+          <div className="flex items-center gap-1 rounded-xl peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-cool sm:gap-2">
             {letters.map((letter, i) => {
               const filled = Boolean(letter);
               const active = i === activeIndex && !filled;
@@ -65,7 +65,7 @@ export default function JoinForm() {
                 <span
                   key={i}
                   aria-hidden="true"
-                  className={`flex h-12 w-9 items-center justify-center rounded-lg border font-mono text-2xl font-bold transition-colors duration-200 sm:h-14 sm:w-11 sm:text-3xl ${
+                  className={`flex h-11 w-8 items-center justify-center rounded-lg border font-mono text-xl font-bold transition-colors duration-200 sm:h-14 sm:w-11 sm:text-3xl ${
                     filled
                       ? "border-signal/70 bg-signal/10 text-ink"
                       : active
@@ -81,7 +81,7 @@ export default function JoinForm() {
         </div>
         <button
           type="submit"
-          className="group inline-flex h-12 items-center gap-2 rounded-xl border border-ink/20 bg-ink/[0.04] px-5 font-mono text-xs font-bold uppercase tracking-[0.2em] text-ink transition-colors hover:border-signal hover:bg-signal hover:text-black active:scale-[0.98] sm:h-14"
+          className="group inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-ink/20 bg-ink/[0.04] px-4 font-mono text-xs font-bold uppercase tracking-[0.2em] text-ink transition-colors hover:border-signal hover:bg-signal hover:text-black active:scale-[0.98] sm:h-14 sm:px-5"
         >
           Join
           <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />

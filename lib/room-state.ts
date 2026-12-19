@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getCircuitState, type CircuitDb, type CircuitState } from "./circuit";
 import { stateEtag } from "./realtime";
 import { resetStaleShips, type StaleShipDb } from "./ship-state";
+import { shipToLiveSeconds } from "./stage-format";
 import { logEvent } from "./log";
 
 const VIEWER_WINDOW_MS = 60_000;
@@ -29,8 +30,16 @@ export type RoomRow = {
 };
 
 type VersionFeature =
-  | { title: string | null; created_at?: string | null }
-  | { title: string | null; created_at?: string | null }[]
+  | {
+      title: string | null;
+      created_at?: string | null;
+      shipping_at?: string | null;
+    }
+  | {
+      title: string | null;
+      created_at?: string | null;
+      shipping_at?: string | null;
+    }[]
   | null;
 
 type VersionRow = {
@@ -39,19 +48,42 @@ type VersionRow = {
   status: string;
   feature_id: string | null;
   created_at: string;
+  promoted_at?: string | null;
   feature?: VersionFeature;
+};
+
+type RecentFeatureRow = {
+  id: string;
+  title: string;
+  raw_text: string;
+  author: string | null;
+  status: string;
+  votes: number;
+  reason: string | null;
+  version_n: number | null;
+  created_at: string;
+  shipping_at?: string | null;
+};
+
+type TurnTimingRow = {
+  kind?: string;
+  feature_id?: string | null;
+  version_n?: number | null;
+  created_at?: string | null;
 };
 
 function featureField(v: VersionRow): {
   title: string | null;
   created_at: string | null;
+  shipping_at: string | null;
 } {
   const f = v.feature;
-  if (!f) return { title: null, created_at: null };
+  if (!f) return { title: null, created_at: null, shipping_at: null };
   const row = Array.isArray(f) ? f[0] : f;
   return {
     title: row?.title ?? null,
     created_at: row?.created_at ?? null,
+    shipping_at: row?.shipping_at ?? null,
   };
 }
 
@@ -74,6 +106,8 @@ export type RoomStatePayload = {
     feature_title: string | null;
     feature_created_at: string | null;
     created_at: string;
+    promoted_at: string | null;
+    ship_live_seconds: number | null;
   }>;
   turns: unknown[];
   viewers: number;
@@ -176,7 +210,7 @@ export async function loadRoomState(
       db
         .from("features")
         .select(
-          "id, title, raw_text, author, status, votes, reason, version_n, created_at",
+          "id, title, raw_text, author, status, votes, reason, version_n, created_at, shipping_at",
         )
         .eq("room_id", room.id)
         .in("status", ["shipped", "failed", "rejected"])
@@ -185,7 +219,7 @@ export async function loadRoomState(
       db
         .from("versions")
         .select(
-          "n, status, feature_id, created_at, feature:features(title, created_at)",
+          "n, status, feature_id, created_at, promoted_at, feature:features(title, created_at, shipping_at)",
         )
         .eq("room_id", room.id)
         .order("n", { ascending: false }),
@@ -214,21 +248,11 @@ export async function loadRoomState(
     html: "",
   };
 
-  const versions = ((versionsRes.data ?? []) as VersionRow[]).map((v) => {
-    const f = featureField(v);
-    return {
-      n: v.n,
-      status: v.status,
-      feature_id: v.feature_id,
-      feature_title: f.title,
-      feature_created_at: f.created_at,
-      created_at: v.created_at,
-    };
-  });
+  const rawVersions = (versionsRes.data ?? []) as VersionRow[];
 
   // Turns for the last 5 ship versions, plus the gate turns of the features
   // that shipped in them so the Nexus Receipt can show the full story.
-  const shipVersions = versions.filter((v) => v.n > 0).slice(0, 5);
+  const shipVersions = rawVersions.filter((v) => v.n > 0).slice(0, 5);
   const shipVersionNs = shipVersions.map((v) => v.n);
   const shipFeatureIds = shipVersions
     .map((v) => v.feature_id)
@@ -259,6 +283,67 @@ export async function loadRoomState(
     turns = turnRows ?? [];
   }
 
+  // Earliest plan turn per version and per feature. This is the ship start
+  // fallback when the ship request time (features.shipping_at) is missing.
+  const firstPlanByVersion = new Map<number, string>();
+  const firstPlanByFeature = new Map<string, string>();
+  for (const turn of turns as TurnTimingRow[]) {
+    if (turn.kind !== "plan" || !turn.created_at) continue;
+    const ts = Date.parse(turn.created_at);
+    if (!Number.isFinite(ts)) continue;
+    if (turn.version_n != null) {
+      const prev = firstPlanByVersion.get(turn.version_n);
+      if (!prev || Date.parse(prev) > ts) {
+        firstPlanByVersion.set(turn.version_n, turn.created_at);
+      }
+    }
+    if (turn.feature_id) {
+      const prev = firstPlanByFeature.get(turn.feature_id);
+      if (!prev || Date.parse(prev) > ts) {
+        firstPlanByFeature.set(turn.feature_id, turn.created_at);
+      }
+    }
+  }
+
+  const versions = rawVersions.map((v) => {
+    const f = featureField(v);
+    const firstPlanTurnAt =
+      firstPlanByVersion.get(v.n) ??
+      (v.feature_id ? firstPlanByFeature.get(v.feature_id) ?? null : null);
+    return {
+      n: v.n,
+      status: v.status,
+      feature_id: v.feature_id,
+      feature_title: f.title,
+      feature_created_at: f.created_at,
+      created_at: v.created_at,
+      promoted_at: v.promoted_at ?? null,
+      ship_live_seconds: shipToLiveSeconds({
+        shipStartedAt: f.shipping_at,
+        firstPlanTurnAt,
+        promotedAt: v.promoted_at ?? null,
+        versionCreatedAt: v.created_at,
+      }),
+    };
+  });
+
+  const versionByN = new Map(versions.map((v) => [v.n, v]));
+  const versionByFeature = new Map(
+    versions
+      .filter((v) => v.feature_id != null)
+      .map((v) => [v.feature_id as string, v]),
+  );
+  const recent = ((recentRes.data ?? []) as RecentFeatureRow[]).map((f) => {
+    const version =
+      (f.version_n != null ? versionByN.get(f.version_n) : undefined) ??
+      versionByFeature.get(f.id);
+    return {
+      ...f,
+      ship_live_seconds:
+        f.status === "shipped" ? (version?.ship_live_seconds ?? null) : null,
+    };
+  });
+
   const circuit = await getCircuitState(
     db as unknown as CircuitDb,
     room.id,
@@ -276,7 +361,7 @@ export async function loadRoomState(
     },
     live,
     queue: queueRes.data ?? [],
-    recent: recentRes.data ?? [],
+    recent,
     versions,
     turns,
     viewers,

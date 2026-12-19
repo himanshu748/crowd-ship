@@ -18,7 +18,7 @@ const STEPS = [
     n: "02",
     tag: "VOTE",
     title: "Live vote bars climb",
-    body: "Upvotes land in real time and the queue reorders before your eyes. The top idea wins the next ship — no spreadsheets, no waiting.",
+    body: "Upvotes land in real time and the queue reorders before your eyes. The top idea wins the next ship. No spreadsheets, no waiting.",
     icon: Users,
   },
   {
@@ -41,7 +41,7 @@ const NEXUS_POINTS = [
   },
   {
     title: "Repair before rollback",
-    body: "A broken build gets one repair turn with the error list. If it still fails, the live app stays on the last good version — it never goes down.",
+    body: "A broken build gets one repair turn with the error list. If it still fails, the live app stays on the last good version. It never goes down.",
   },
 ];
 
@@ -55,27 +55,27 @@ export default function Home() {
       />
 
       {/* ---- Nav ---- */}
-      <header className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
+      <header className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-4 py-5 sm:gap-4 sm:px-8">
         <Link
           href="/"
-          className="flex items-center gap-2.5 rounded-md text-ink"
+          className="flex shrink-0 items-center gap-2.5 rounded-md text-ink"
           aria-label="Crowd Ship home"
         >
           <Logo className="h-7 w-7 text-signal" />
-          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.28em]">
+          <span className="whitespace-nowrap font-mono text-[11px] font-bold uppercase tracking-[0.28em]">
             Crowd Ship
           </span>
         </Link>
-        <div className="flex items-center gap-4 sm:gap-6">
+        <div className="flex items-center gap-2 sm:gap-6">
           <span className="hidden font-mono text-[10px] uppercase tracking-[0.22em] text-ink/50 md:inline">
             Live broadcast control room for software
           </span>
           <Link
             href="/host"
-            className="inline-flex items-center gap-2 rounded-lg border border-ink/20 px-3.5 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-ink transition-colors hover:border-signal hover:bg-signal hover:text-black"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-ink/20 px-2.5 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-ink transition-colors hover:border-signal hover:bg-signal hover:text-black sm:gap-2 sm:px-3.5"
           >
             Host a room
-            <ArrowRight className="h-3.5 w-3.5" />
+            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
           </Link>
         </div>
       </header>
@@ -95,15 +95,15 @@ export default function Home() {
                 Crowd Ship turns any room into a live build studio. Your audience
                 suggests and upvotes from their phones; Fireworks Nexus plans,
                 writes, checks and ships the winning feature into a live app in
-                seconds — while everyone watches.
+                seconds while everyone watches.
               </p>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6 lg:justify-end">
                 <Link
                   href="/host"
-                  className="group inline-flex h-12 items-center justify-center gap-2.5 rounded-xl bg-signal px-6 font-mono text-xs font-bold uppercase tracking-[0.2em] text-black transition hover:brightness-110 active:scale-[0.98] sm:h-14"
+                  className="group inline-flex h-12 shrink-0 items-center justify-center gap-2.5 whitespace-nowrap rounded-xl bg-signal px-5 font-mono text-xs font-bold uppercase tracking-[0.2em] text-black transition hover:brightness-110 active:scale-[0.98] sm:h-14 sm:px-6"
                 >
                   Host a room
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                  <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-1" />
                 </Link>
                 <div className="flex flex-col gap-2">
                   <span className="font-mono text-[10px] font-bold uppercase tracking-[0.25em] text-ink/55">
@@ -213,9 +213,9 @@ export default function Home() {
               </h2>
             </div>
             <p className="max-w-lg text-base leading-relaxed text-ink/65">
-              Nexus Auto sits behind every model call. It reads the job — a quick
-              safety gate, a plan, a full HTML build, a repair — and routes it to
-              the right model on Fireworks, then shows its work.
+              Nexus Auto sits behind every model call. It reads the job: a quick
+              safety gate, a plan, a full HTML build and a repair. Then it routes
+              it to the right model on Fireworks and shows its work.
             </p>
             <ul className="flex flex-col gap-4">
               {NEXUS_POINTS.map((point, i) => (
@@ -257,14 +257,14 @@ export default function Home() {
             </p>
           </div>
           <div className="flex flex-col gap-3 text-sm md:items-end">
-            <nav className="flex items-center gap-5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-ink/55">
-              <Link href="/host" className="transition-colors hover:text-signal">
+            <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-ink/55">
+              <Link href="/host" className="whitespace-nowrap transition-colors hover:text-signal">
                 Host a room
               </Link>
-              <Link href="#how-it-works" className="transition-colors hover:text-signal">
+              <Link href="#how-it-works" className="whitespace-nowrap transition-colors hover:text-signal">
                 How it works
               </Link>
-              <Link href="#nexus" className="transition-colors hover:text-signal">
+              <Link href="#nexus" className="whitespace-nowrap transition-colors hover:text-signal">
                 Nexus
               </Link>
             </nav>

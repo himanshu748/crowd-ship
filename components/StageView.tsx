@@ -152,7 +152,8 @@ export default function StageView({ code }: { code: string }) {
   const shippingIdeaStartRef = useRef(0);
   const [liveTokens, setLiveTokens] = useState(0);
   const [liveTps, setLiveTps] = useState<number | null>(null);
-  const [liveElapsed, setLiveElapsed] = useState(0);
+  const [liveIdeaElapsed, setLiveIdeaElapsed] = useState(0);
+  const [liveShipElapsed, setLiveShipElapsed] = useState(0);
 
   // The "shipped" moment: flash + toast when a new version goes live.
   const [flashId, setFlashId] = useState(0);
@@ -189,7 +190,8 @@ export default function StageView({ code }: { code: string }) {
     tokenStatsRef.current = { firstAt: 0, lastAt: 0, chars: 0 };
     setLiveTokens(0);
     setLiveTps(null);
-    setLiveElapsed(0);
+    setLiveIdeaElapsed(0);
+    setLiveShipElapsed(0);
   }, []);
 
   const onStreamToken = useCallback((text: string) => {
@@ -210,9 +212,10 @@ export default function StageView({ code }: { code: string }) {
       setLiveTokens(tokens);
       setLiveTps(computeLiveTps(tokens, stats.firstAt, stats.lastAt));
       if (shippingIdeaStartRef.current) {
-        setLiveElapsed((Date.now() - shippingIdeaStartRef.current) / 1000);
-      } else if (shipStartRef.current) {
-        setLiveElapsed((performance.now() - shipStartRef.current) / 1000);
+        setLiveIdeaElapsed((Date.now() - shippingIdeaStartRef.current) / 1000);
+      }
+      if (shipStartRef.current) {
+        setLiveShipElapsed((performance.now() - shipStartRef.current) / 1000);
       }
     }, 250);
     return () => window.clearInterval(id);
@@ -611,11 +614,14 @@ export default function StageView({ code }: { code: string }) {
     ? turns.map((t) => ({ ...t, id: `stream-${t.kind}` }))
     : pickReceiptTurns(state.turns, receiptVersion);
   const receiptSeconds = active
-    ? liveElapsed
+    ? liveIdeaElapsed || liveShipElapsed
     : receiptVersion
       ? (shipTotals[receiptVersion.n] ??
         ideaToLiveSeconds(receiptVersion.feature_created_at, receiptVersion.created_at))
       : null;
+  const receiptShipSeconds = active
+    ? liveShipElapsed
+    : (receiptVersion?.ship_live_seconds ?? null);
 
   const viewing = viewVersion;
   const viewedMeta = viewing
@@ -869,14 +875,14 @@ export default function StageView({ code }: { code: string }) {
                   <strong className="font-bold">
                     FIREWORKS_API_KEY is not configured.
                   </strong>{" "}
-                  Add it to the environment (see .env.example) before the demo —
-                  ships will fail without it.
+                  Add it to the environment (see .env.example) before the demo.
+                  Ships will fail without it.
                 </div>
               )}
               {state.circuit?.open && (
                 <div className="mb-3 rounded-xl border border-alert/40 bg-alert/10 px-3 py-2.5 text-xs leading-relaxed text-alert">
                   <strong className="font-bold">
-                    Nexus circuit open — auto-ship paused.
+                    Nexus circuit open. Auto-ship paused.
                   </strong>{" "}
                   {state.circuit.consecutive_failures} consecutive Nexus failures.
                   {state.circuit.open_until
@@ -1033,7 +1039,7 @@ export default function StageView({ code }: { code: string }) {
                       )}
                     </>
                   ) : (
-                    "— tok/s"
+                    "· tok/s"
                   )}
                 </span>
               </div>
@@ -1154,7 +1160,7 @@ export default function StageView({ code }: { code: string }) {
                           {turn.kind}
                         </span>
                         <span className="min-w-0 truncate rounded-full border border-cool/25 bg-cool/[0.06] px-2 py-0.5 text-[9px] text-cool">
-                          {turn.model ?? "—"}
+                          {turn.model ?? "·"}
                         </span>
                         <span className="col-span-2 flex items-center gap-2.5 tabular-nums text-ink/50 sm:col-span-1 sm:justify-end">
                           <span>{formatLatency(turn.latency_ms)}</span>
@@ -1173,19 +1179,31 @@ export default function StageView({ code }: { code: string }) {
                       </li>
                     )}
                   </ul>
-                  <div className="mt-3 flex items-baseline justify-between border-t border-ink/10 pt-2.5">
-                    <span className="font-mono text-[9px] font-bold uppercase tracking-[0.25em] text-ink/55">
-                      Idea → live
-                    </span>
-                    <span
-                      className={`font-mono text-xl font-bold tabular-nums ${
-                        active ? "text-signal" : "text-cool"
-                      }`}
-                    >
-                      {active
-                        ? `${liveElapsed.toFixed(1)}s…`
-                        : formatDuration(receiptSeconds)}
-                    </span>
+                  <div className="mt-3 flex items-end justify-between gap-3 border-t border-ink/10 pt-2.5">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-mono text-[9px] font-bold uppercase tracking-[0.25em] text-ink/55">
+                        Idea → live
+                      </span>
+                      <span className="font-mono text-sm font-bold tabular-nums text-ink/60">
+                        {active
+                          ? `${(liveIdeaElapsed || liveShipElapsed).toFixed(1)}s…`
+                          : formatDuration(receiptSeconds)}
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-end gap-0.5">
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-[0.25em] text-cool">
+                        Ship → live
+                      </span>
+                      <span
+                        className={`font-mono text-2xl font-bold leading-none tabular-nums ${
+                          active ? "text-signal" : "text-cool"
+                        }`}
+                      >
+                        {active
+                          ? `${liveShipElapsed.toFixed(1)}s…`
+                          : formatDuration(receiptShipSeconds)}
+                      </span>
+                    </div>
                   </div>
                 </>
               )}

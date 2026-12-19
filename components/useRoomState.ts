@@ -22,8 +22,11 @@ export type RoomState = {
     reason: string | null;
     version_n: number | null;
     created_at: string;
+    shipping_at?: string | null;
   }[];
-  recent: RoomState["queue"];
+  recent: (RoomState["queue"][number] & {
+    ship_live_seconds?: number | null;
+  })[];
   versions: {
     n: number;
     status: string;
@@ -31,6 +34,8 @@ export type RoomState = {
     feature_title: string | null;
     feature_created_at: string | null;
     created_at: string;
+    promoted_at?: string | null;
+    ship_live_seconds?: number | null;
   }[];
   turns: {
     id: string;

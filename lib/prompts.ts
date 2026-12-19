@@ -278,6 +278,7 @@ const SHIP_APP_RULES = `The app is one self-contained HTML file: inline CSS and 
 - No external resources: no http:// or https:// URLs anywhere (not in src, href, CSS url(), imports, fetch, XMLHttpRequest, WebSocket or EventSource), no external scripts, stylesheets, fonts, images or libraries. Do not include SVG xmlns URLs.
 - Inline CSS and JavaScript only. data: URIs for images, fonts and media are allowed.
 - Keep touch support working (mouse and touch/pointer events) and make it work at any viewport size.
+- Never ship a blank canvas. A game or interactive app must either be running immediately on load or show a visible start screen with a title, one-line instructions and a clear Play/Start button. Do not hide the start overlay or leave the stage empty while waiting for a click.
 - The HTML must be a single complete document (<!doctype html> ... </html>) under ${BUILD_TARGET_KB} KB.
 - Every inline <script> must be valid JavaScript (no syntax errors).`;
 

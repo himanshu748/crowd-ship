@@ -37,27 +37,22 @@ const VOTE_SEQUENCE = [1, 1, 1, 1, 2, 1, 1, 1, 0, 2];
 
 const STEPS = ["PLAN", "BUILD", "CHECK", "CANARY", "LIVE"];
 
+const LIVE_MODEL = "deepseek-v4p1-flash-1214-ultrafast";
+
 const DEMO_TURNS = [
   {
     kind: "plan",
-    model: "deepseek-r1",
-    latency: "1.24s",
-    tokens: 212,
-    tps: 142.6,
+    model: LIVE_MODEL,
+    latency: "973ms",
+    tokens: 170,
+    tps: 174.7,
   },
   {
     kind: "build",
-    model: "qwen3-coder-480b",
-    latency: "6.8s",
-    tokens: 1284,
-    tps: 188.9,
-  },
-  {
-    kind: "repair",
-    model: "qwen3-coder-480b",
-    latency: "2.9s",
-    tokens: 486,
-    tps: 167.2,
+    model: LIVE_MODEL,
+    latency: "2.33s",
+    tokens: 3325,
+    tps: 1058.5,
   },
 ];
 
@@ -107,7 +102,7 @@ export default function StageMockup() {
         ? 0
         : Math.round(((t - 12) / 78) * DEMO_CODE.length);
   const codeText = DEMO_CODE.slice(0, codeChars);
-  const tps = reduce ? 188.9 : stage === 1 ? 142 + ((t * 7) % 60) : 188.9;
+  const tps = reduce ? 1058.5 : stage === 1 ? 960 + ((t * 7) % 160) : 1058.5;
   const tokens = Math.round(codeChars / 4);
   const score = 12 + Math.floor((t % CYCLE_TICKS) / 6);
 
@@ -116,7 +111,7 @@ export default function StageMockup() {
   );
   const maxVotes = Math.max(1, ...queue.map((q) => q.votes));
   const visibleTurns =
-    stage >= 3 ? DEMO_TURNS : stage === 2 ? DEMO_TURNS.slice(0, 2) : DEMO_TURNS.slice(0, 1);
+    stage >= 2 ? DEMO_TURNS : DEMO_TURNS.slice(0, 1);
 
   return (
     <div

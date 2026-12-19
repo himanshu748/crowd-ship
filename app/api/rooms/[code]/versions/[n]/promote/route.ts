@@ -65,7 +65,7 @@ export const POST = withApiErrors(
 
     const { error: liveError } = await db
       .from("versions")
-      .update({ status: "live" })
+      .update({ status: "live", promoted_at: new Date().toISOString() })
       .eq("id", version.id);
     if (liveError) {
       logRouteError(request, "could_not_promote_version", { error: liveError.message });
@@ -88,7 +88,6 @@ export const POST = withApiErrors(
           status: "shipped",
           version_n: n,
           reason: null,
-          shipping_at: null,
         })
         .eq("id", version.feature_id)
         .eq("room_id", room.id);

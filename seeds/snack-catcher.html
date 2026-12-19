@@ -24,7 +24,7 @@ button:active{transform:scale(.96)}
 <canvas id="c"></canvas>
 <div id="hud">Score <span id="score">0</span></div>
 <div id="lives">❤️❤️❤️</div>
-<div id="over" class="hide">
+<div id="over">
 <h1>Snack Catcher</h1>
 <p>Move the paddle to catch falling snacks!</p>
 <button id="start">Play</button>
@@ -36,8 +36,8 @@ var canvas=document.getElementById("c"),ctx=canvas.getContext("2d");
 var scoreEl=document.getElementById("score"),livesEl=document.getElementById("lives"),overEl=document.getElementById("over");
 var W=0,H=0,DPR=1;
 var paddle={x:0,y:0,w:110,h:16};
-var snacks=[],particles=[];
-var score=0,lives=3,running=false,last=0,spawnTimer=0,spawnEvery=650,speed=150,elapsed=0;
+var snacks=[],particles=[],idleSnacks=[];
+var score=0,lives=3,running=false,last=0,idleLast=0,spawnTimer=0,spawnEvery=650,speed=150,elapsed=0;
 var kinds=["🍩","🍕","🍪","🍓","🍔","🍦","🧁","🍟","🍎","🍫"];
 var colors=["#ffcc4a","#ff6b6b","#7bd88f","#5ab0ff","#c58cff"];
 
@@ -134,8 +134,9 @@ function draw(){
   var g=ctx.createLinearGradient(0,0,0,H);
   g.addColorStop(0,"#1a2240");g.addColorStop(1,"#0c0f1c");
   ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-  for(var i=0;i<snacks.length;i++){
-    var s=snacks[i];
+  var shown=running?snacks:idleSnacks;
+  for(var i=0;i<shown.length;i++){
+    var s=shown[i];
     ctx.save();
     ctx.translate(s.x,s.y);
     ctx.rotate(Math.sin(s.rot)*0.25);
@@ -184,13 +185,45 @@ function loop(t){
   requestAnimationFrame(loop);
 }
 
+function makeIdle(){
+  idleSnacks=[];
+  for(var i=0;i<5;i++){
+    var rad=14+Math.random()*8;
+    idleSnacks.push({
+      x:rad+20+Math.random()*(Math.max(1,W-rad*2-40)),
+      y:Math.random()*H,
+      vy:28+Math.random()*32,
+      vx:(Math.random()-0.5)*18,
+      r:rad,
+      glyph:kinds[Math.floor(Math.random()*kinds.length)],
+      rot:Math.random()*6
+    });
+  }
+}
+
+function idleLoop(t){
+  if(running)return;
+  if(!idleLast)idleLast=t;
+  var dt=Math.min(0.033,(t-idleLast)/1000);
+  idleLast=t;
+  for(var i=0;i<idleSnacks.length;i++){
+    var s=idleSnacks[i];
+    s.y+=s.vy*dt;
+    s.x+=s.vx*dt;
+    s.rot+=dt;
+    if(s.y-s.r>H+20){s.y=-s.r;s.x=s.r+20+Math.random()*(Math.max(1,W-s.r*2-40));}
+  }
+  draw();
+  requestAnimationFrame(idleLoop);
+}
+
 function start(){
   resize();
   score=0;lives=3;elapsed=0;speed=150;spawnEvery=650;spawnTimer=0;
-  snacks=[];particles=[];
+  snacks=[];particles=[];idleSnacks=[];
   scoreEl.textContent="0";updateLives();
   overEl.classList.add("hide");
-  running=true;last=0;
+  running=true;last=0;idleLast=0;
   requestAnimationFrame(loop);
 }
 
@@ -200,10 +233,12 @@ function gameOver(){
   overEl.querySelector("p").textContent="Missed 3 snacks. Try again?";
   overEl.querySelector("#start").textContent="Play again";
   overEl.classList.remove("hide");
+  makeIdle();idleLast=0;
+  requestAnimationFrame(idleLoop);
 }
 
 document.getElementById("start").addEventListener("click",start);
-resize();draw();
+resize();makeIdle();draw();requestAnimationFrame(idleLoop);
 })();
 </script>
 </body>

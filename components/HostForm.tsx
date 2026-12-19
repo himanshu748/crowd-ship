@@ -48,7 +48,7 @@ export default function HostForm({ seeds }: { seeds: readonly Seed[] }) {
           htmlFor="room-title"
           className="font-mono text-[11px] font-bold uppercase tracking-[0.25em] text-ink/60"
         >
-          01 — Room title
+          01 · Room title
         </label>
         <input
           id="room-title"
@@ -62,7 +62,7 @@ export default function HostForm({ seeds }: { seeds: readonly Seed[] }) {
 
       <fieldset className="flex flex-col gap-4">
         <legend className="mb-1 font-mono text-[11px] font-bold uppercase tracking-[0.25em] text-ink/60">
-          02 — Pick a seed app
+          02 · Pick a seed app
         </legend>
         <div className="grid gap-4 sm:grid-cols-3">
           {seeds.map((s) => {

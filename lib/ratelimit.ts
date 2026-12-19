@@ -23,21 +23,21 @@ export const SUGGESTION_RATE_LIMIT: RateLimitRule = {
   scope: "suggestion",
   limit: 3,
   windowSeconds: 5 * 60,
-  message: "That's 3 ideas in 5 minutes — give the crowd a chance!",
+  message: "That's 3 ideas in 5 minutes. Give the crowd a chance!",
 };
 
 export const VOTE_RATE_LIMIT: RateLimitRule = {
   scope: "vote",
   limit: 20,
   windowSeconds: 60,
-  message: "Too many votes — slow down a moment.",
+  message: "Too many votes. Slow down a moment.",
 };
 
 export const SHIP_RATE_LIMIT: RateLimitRule = {
   scope: "ship",
   limit: 5,
   windowSeconds: 60,
-  message: "Too many ships — wait a moment before shipping again.",
+  message: "Too many ships. Wait a moment before shipping again.",
 };
 
 export type RateLimitResult =

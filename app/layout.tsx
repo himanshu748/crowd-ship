@@ -28,7 +28,7 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Crowd Ship — The audience votes. Nexus ships.",
+  title: "Crowd Ship · The audience votes. Nexus ships.",
   description:
     "A live broadcast control room for software. The audience suggests and votes, and Fireworks Nexus ships the winning feature into a live app in seconds.",
 };

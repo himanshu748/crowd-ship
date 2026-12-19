@@ -7,6 +7,7 @@ import {
   formatTps,
   ideaToLiveSeconds,
   pickReceiptTurns,
+  shipToLiveSeconds,
   voteBarPct,
 } from "../lib/stage-format";
 
@@ -59,22 +60,78 @@ describe("ideaToLiveSeconds", () => {
   });
 });
 
+describe("shipToLiveSeconds", () => {
+  it("measures from the first plan turn to promotion", () => {
+    expect(
+      shipToLiveSeconds({
+        firstPlanTurnAt: "2026-01-01T00:00:10.000Z",
+        promotedAt: "2026-01-01T00:00:14.500Z",
+        versionCreatedAt: "2026-01-01T00:00:12.000Z",
+      }),
+    ).toBeCloseTo(4.5, 5);
+  });
+
+  it("uses the earlier of the ship request time and the first plan turn", () => {
+    expect(
+      shipToLiveSeconds({
+        shipStartedAt: "2026-01-01T00:00:09.000Z",
+        firstPlanTurnAt: "2026-01-01T00:00:10.000Z",
+        promotedAt: "2026-01-01T00:00:14.000Z",
+      }),
+    ).toBeCloseTo(5, 5);
+  });
+
+  it("falls back to the ship request time when there is no plan turn", () => {
+    expect(
+      shipToLiveSeconds({
+        shipStartedAt: "2026-01-01T00:00:09.000Z",
+        promotedAt: "2026-01-01T00:00:13.500Z",
+      }),
+    ).toBeCloseTo(4.5, 5);
+  });
+
+  it("falls back to the version creation time when promotion time is missing", () => {
+    expect(
+      shipToLiveSeconds({
+        firstPlanTurnAt: "2026-01-01T00:00:10.000Z",
+        versionCreatedAt: "2026-01-01T00:00:13.000Z",
+      }),
+    ).toBeCloseTo(3, 5);
+  });
+
+  it("returns null for missing, invalid or reversed timestamps", () => {
+    expect(shipToLiveSeconds({})).toBeNull();
+    expect(
+      shipToLiveSeconds({
+        firstPlanTurnAt: "nope",
+        promotedAt: "2026-01-01T00:00:10.000Z",
+      }),
+    ).toBeNull();
+    expect(
+      shipToLiveSeconds({
+        firstPlanTurnAt: "2026-01-01T00:00:10.000Z",
+        promotedAt: "2026-01-01T00:00:05.000Z",
+      }),
+    ).toBeNull();
+  });
+});
+
 describe("formatting", () => {
   it("formats durations", () => {
     expect(formatDuration(8.42)).toBe("8.4s");
     expect(formatDuration(59.9)).toBe("59.9s");
     expect(formatDuration(72.4)).toBe("1m 12s");
-    expect(formatDuration(null)).toBe("—");
+    expect(formatDuration(null)).toBe("·");
   });
 
   it("formats tps and latency", () => {
     expect(formatTps(142.34)).toBe("142.3");
     expect(formatTps("88.5")).toBe("88.5");
-    expect(formatTps(null)).toBe("—");
-    expect(formatTps(0)).toBe("—");
+    expect(formatTps(null)).toBe("·");
+    expect(formatTps(0)).toBe("·");
     expect(formatLatency(850)).toBe("850ms");
     expect(formatLatency(1250)).toBe("1.25s");
-    expect(formatLatency(null)).toBe("—");
+    expect(formatLatency(null)).toBe("·");
   });
 });
 

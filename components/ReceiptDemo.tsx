@@ -5,38 +5,33 @@ import { useEffect, useState } from "react";
 import NumberTicker from "@/components/NumberTicker";
 import { useStillMotion } from "@/components/useStillMotion";
 
+const LIVE_MODEL = "deepseek-v4p1-flash-1214-ultrafast";
+
 const TURNS = [
   {
     kind: "gate",
-    model: "fireworks/llama-v3p3-70b",
-    latency: "412ms",
-    tokens: 38,
-    tps: 92.4,
+    model: LIVE_MODEL,
+    latency: "665ms",
+    tokens: 49,
+    tps: 73.7,
   },
   {
     kind: "plan",
-    model: "fireworks/deepseek-r1",
-    latency: "1.24s",
-    tokens: 212,
-    tps: 142.6,
+    model: LIVE_MODEL,
+    latency: "973ms",
+    tokens: 170,
+    tps: 174.7,
   },
   {
     kind: "build",
-    model: "fireworks/qwen3-coder-480b",
-    latency: "6.8s",
-    tokens: 1284,
-    tps: 188.9,
-  },
-  {
-    kind: "repair",
-    model: "fireworks/qwen3-coder-480b",
-    latency: "2.9s",
-    tokens: 486,
-    tps: 167.2,
+    model: LIVE_MODEL,
+    latency: "2.33s",
+    tokens: 3325,
+    tps: 1058.5,
   },
 ];
 
-const TOTAL_SECONDS = 14.2;
+const TOTAL_SECONDS = 4.0;
 const STEP_MS = 1150;
 const HOLD_MS = 2800;
 

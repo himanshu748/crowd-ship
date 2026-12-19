@@ -6,6 +6,7 @@ import NumberTicker from "@/components/NumberTicker";
 import SandboxFrame from "@/components/SandboxFrame";
 import { ArrowUp, Check, Logo, Send } from "@/components/Icons";
 import { useRoomState, type RoomState } from "@/components/useRoomState";
+import { formatDuration } from "@/lib/stage-format";
 
 const MAX_CHARS = 140;
 
@@ -215,7 +216,7 @@ export default function ViewerView({ code }: { code: string }) {
         }
       }
     } catch {
-      setNotice({ kind: "error", text: "Connection lost — try again." });
+      setNotice({ kind: "error", text: "Connection lost. Try again." });
     } finally {
       setSubmitting(false);
     }
@@ -260,7 +261,7 @@ export default function ViewerView({ code }: { code: string }) {
         reverted.delete(feature.id);
         setDevice((d) => ({ ...d, voted: reverted }));
         writeIdSet(votedKey, reverted);
-        setNotice({ kind: "error", text: "Connection lost — vote not counted." });
+        setNotice({ kind: "error", text: "Connection lost. Vote not counted." });
       } finally {
         setVotingIds((prev) => {
           const next = new Set(prev);
@@ -352,7 +353,7 @@ export default function ViewerView({ code }: { code: string }) {
         </h2>
         {state.queue.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-ink/15 p-5 text-center text-sm text-ink/50">
-            No ideas yet — be the first to suggest one.
+            No ideas yet. Be the first to suggest one.
           </p>
         ) : (
           <motion.ul layout className="flex flex-col gap-2.5">
@@ -462,6 +463,15 @@ export default function ViewerView({ code }: { code: string }) {
                       </span>
                     )}
                 </div>
+                {feature.status === "shipped" &&
+                  feature.ship_live_seconds != null && (
+                    <p className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-ink/55">
+                      <span>Ship → live</span>
+                      <span className="font-bold tabular-nums text-cool">
+                        {formatDuration(feature.ship_live_seconds)}
+                      </span>
+                    </p>
+                  )}
                 {(feature.status === "failed" ||
                   feature.status === "rejected") &&
                   feature.reason && (

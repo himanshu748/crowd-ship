@@ -298,6 +298,8 @@ describe("ship prompts", () => {
     expect(system).toContain("touch");
     expect(system).toContain("http://");
     expect(system).toContain("Keep all existing features working");
+    expect(system).toContain("Never ship a blank canvas");
+    expect(system).toContain("visible start screen");
     const user = messages[1].content;
     expect(user).toContain(plan);
     expect(user).toContain(html);
