@@ -40,9 +40,9 @@ Do it for real on screen.
 4. Play the game for a few seconds to show the golden snacks.
 5. Point at the Nexus Receipt:
 
-> Ship to live in [read the number] seconds. Every turn here went to DeepSeek V4.1 Flash Ultrafast, and the build ran at over a thousand tokens per second.
+> Ship to live in [read the number] seconds. The gate and plan went to [model], and the build went to [model] at [tok/s] tokens per second.
 
-(In our test the build hit about 1,058 tok/s and the full HTML took 2.3 seconds. Read the real numbers off your screen; if the receipt shows a different model, say that one.)
+(In our two test ships Nexus Auto picked differently: one build went to DeepSeek V4.1 Flash Ultrafast at about 1,058 tok/s, 2.3 s for the whole file; the other went to GLM 5.3, 9.7 s. Read the real models and numbers off your screen. If Auto picks a different model for the build than for the plan, point at it: that's Auto routing live.)
 
 6. Open the Time Machine, click an old version, then go back to live.
 7. Optional, if the moment allows: turn on Auto-ship and let two more crowd ideas ship.

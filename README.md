@@ -25,7 +25,7 @@ Built for the [Fireworks Ultra-fast Buildathon](https://ultra-fast-buildathon.fi
 ### Numbers
 
 - **Building it:** 9 Claude Code sessions through `nexus claude`, 272 model requests, about $1.34 of Fireworks usage in total. Nexus Auto picked `deepseek-v4p1-flash-1214-ultrafast` for most turns and moved some harder planning turns to `glm-5p3` by itself. Per-session table in the [build log](docs/BUILD_LOG.md#nexus-usage).
-- **Running it:** in the first live ship, the gate took 665 ms, the plan 973 ms and the full HTML build 2.33 s at about 1,058 tokens per second. Ship to live, checks and canary included, is a few seconds.
+- **Running it:** in the first live ship, the gate took 665 ms, the plan 973 ms and the full HTML build 2.33 s at about 1,058 tokens per second on `deepseek-v4p1-flash-1214-ultrafast`. In the second, Nexus Auto sent the build to `glm-5p3` instead (9.65 s) and Ship → live was 14.4 s, checks and canary included.
 
 ### Production details
 
