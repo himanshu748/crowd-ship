@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Canary from "@/components/Canary";
 import SandboxFrame from "@/components/SandboxFrame";
 import { useRoomState } from "@/components/useRoomState";
+import { getBrowserAppUrl } from "@/lib/app-url";
 import {
   computeLiveTps,
   estimateTokensFromChars,
@@ -172,7 +173,7 @@ export default function StageView({ code }: { code: string }) {
     hostKeyRef.current = key;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setHostKey(key);
-    setJoinUrl(`${window.location.origin}/r/${code}`);
+    setJoinUrl(`${getBrowserAppUrl()}/r/${code}`);
   }, [code]);
 
   // Latest state and functions for timers/callbacks without restarting them.

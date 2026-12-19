@@ -1,14 +1,22 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { missingEnvVars } from "@/lib/health";
+import { checkPingRateLimit, missingEnvVars } from "@/lib/health";
+import { pingNexus, type NexusPingResult } from "@/lib/nexus";
 
 export const dynamic = "force-dynamic";
 
+/** Timestamp of the last health ping on this server instance. */
+let lastPingAt = 0;
+
 /**
  * GET /api/health → DB reachability, FIREWORKS_API_KEY presence and the names
- * of any missing env vars. Secret values are never included in the response.
+ * of any missing env vars. Secret values and headers are never included.
+ *
+ * With ?ping=1, also makes one tiny Nexus Auto call (max 5 output tokens,
+ * 15 s timeout) and reports {ok, status, model, latency_ms, error}. Pings are
+ * rate limited to one per 10 seconds per instance.
  */
-export async function GET() {
+export async function GET(request: Request) {
   const missing_env = missingEnvVars();
   const fireworksOk = Boolean(process.env.FIREWORKS_API_KEY?.trim());
 
@@ -36,7 +44,34 @@ export async function GET() {
     }
   }
 
-  const ok = database.ok && fireworksOk;
+  const wantsPing =
+    new URL(request.url).searchParams.get("ping") === "1";
+
+  let ping: NexusPingResult | undefined;
+  if (wantsPing) {
+    const now = Date.now();
+    const rate = checkPingRateLimit(lastPingAt, now);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: "Ping rate limited",
+          retry_after_ms: rate.retryAfterMs,
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(
+              Math.max(1, Math.ceil(rate.retryAfterMs / 1000)),
+            ),
+          },
+        },
+      );
+    }
+    lastPingAt = now;
+    ping = await pingNexus();
+  }
+
+  const ok = database.ok && fireworksOk && (!ping || ping.ok);
   return NextResponse.json(
     {
       ok,
@@ -44,6 +79,7 @@ export async function GET() {
         database,
         fireworks: { ok: fireworksOk, configured: fireworksOk },
       },
+      ...(ping ? { ping } : {}),
       missing_env,
     },
     { status: ok ? 200 : 503 },

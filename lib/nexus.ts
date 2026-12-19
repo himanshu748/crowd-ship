@@ -7,6 +7,10 @@ import { getDb } from "./db";
 export const NEXUS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 export const NEXUS_MODEL = "auto";
 
+/** Health ping limits: tiny output budget and a 15 s deadline. */
+export const PING_MAX_TOKENS = 5;
+export const PING_TIMEOUT_MS = 15_000;
+
 /** Thrown when FIREWORKS_API_KEY is not configured. */
 export class NexusConfigError extends Error {
   constructor() {
@@ -21,7 +25,7 @@ let client: OpenAI | null = null;
 
 /** The shared Nexus Auto client. Throws NexusConfigError if the key is missing. */
 export function getNexus(): OpenAI {
-  const apiKey = process.env.FIREWORKS_API_KEY;
+  const apiKey = process.env.FIREWORKS_API_KEY?.trim();
   if (!apiKey) throw new NexusConfigError();
   if (!client) {
     client = new OpenAI({
@@ -67,42 +71,60 @@ export type ChatResult = {
   streamed: boolean;
 };
 
-function estimateTokens(text: string): number {
-  if (!text) return 0;
-  return Math.max(1, Math.ceil(text.length / 4));
-}
+export type TurnRecordFields = {
+  model: string | null;
+  latencyMs: number;
+  outputTokens: number;
+  tps: number;
+  ok: boolean;
+  /** Short, secret-free error description on failed turns; null on success. */
+  error: string | null;
+};
 
-function round1(n: number): number {
-  return Math.round(n * 10) / 10;
-}
+// ---------------------------------------------------------------------------
+// Minimal client interface so tests can pass a fake client
+// ---------------------------------------------------------------------------
 
-/** Best-effort turn recording: never let logging break the model call. */
-async function recordTurn(
-  options: ChatOptions,
-  fields: {
-    model: string | null;
-    latencyMs: number;
-    outputTokens: number;
-    tps: number;
-    ok: boolean;
-  },
-): Promise<void> {
-  try {
-    await getDb().from("turns").insert({
-      room_id: options.roomId,
-      version_n: options.versionN ?? null,
-      feature_id: options.featureId ?? null,
-      kind: options.kind,
-      model: fields.model,
-      latency_ms: fields.latencyMs,
-      output_tokens: fields.outputTokens,
-      tps: fields.tps,
-      ok: fields.ok,
-    });
-  } catch (error) {
-    console.error("Could not record turn:", error);
-  }
-}
+export type NexusCreateParams = {
+  model: string;
+  messages: ChatCompletionMessageParam[];
+  max_tokens?: number;
+  stream?: boolean;
+  stream_options?: { include_usage: boolean };
+};
+
+export type NexusRequestOptions = {
+  maxRetries: number;
+  timeout?: number;
+  signal?: AbortSignal;
+};
+
+export type NexusCompletion = {
+  model?: string | null;
+  choices?: Array<{ message?: { content?: string | null } | null }>;
+  usage?: { completion_tokens?: number | null } | null;
+};
+
+export type NexusStreamChunk = {
+  model?: string | null;
+  choices?: Array<{ delta?: { content?: string | null } | null }>;
+  usage?: { completion_tokens?: number | null } | null;
+};
+
+export type NexusClient = {
+  chat: {
+    completions: {
+      create(
+        body: NexusCreateParams,
+        options?: NexusRequestOptions,
+      ): Promise<NexusCompletion | AsyncIterable<NexusStreamChunk>>;
+    };
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Request construction
+// ---------------------------------------------------------------------------
 
 function toParams(messages: NexusMessage[]): ChatCompletionMessageParam[] {
   return messages.map((m) => {
@@ -118,26 +140,201 @@ function toParams(messages: NexusMessage[]): ChatCompletionMessageParam[] {
 }
 
 /**
- * One Nexus Auto call with full turn telemetry. Measures latency, first-token
- * time, output tokens (from usage, or characters/4 if missing) and tokens/sec,
- * and records a row in turns with the served model name.
+ * Build the chat completion body. `stream_options` is only sent for streaming
+ * requests; Fireworks rejects it on non-streaming calls.
  */
-export async function chat(options: ChatOptions): Promise<ChatResult> {
-  const nexus = getNexus(); // throws NexusConfigError before any call
+export function buildChatParams(
+  options: Pick<ChatOptions, "messages" | "maxTokens" | "stream">,
+): NexusCreateParams {
+  const params: NexusCreateParams = {
+    model: NEXUS_MODEL,
+    messages: toParams(options.messages),
+  };
+  if (options.maxTokens !== undefined) {
+    params.max_tokens = options.maxTokens;
+  }
+  if (options.stream) {
+    params.stream = true;
+    params.stream_options = { include_usage: true };
+  }
+  return params;
+}
+
+/**
+ * Create an AbortSignal that fires after `timeoutMs` milliseconds. Returns
+ * undefined for missing/non-positive values so a timeout can never fire
+ * instantly. AbortSignal.timeout takes milliseconds: 15_000 = 15 seconds.
+ */
+export function timeoutSignal(timeoutMs?: number): AbortSignal | undefined {
+  if (
+    typeof timeoutMs !== "number" ||
+    !Number.isFinite(timeoutMs) ||
+    timeoutMs <= 0
+  ) {
+    return undefined;
+  }
+  return AbortSignal.timeout(timeoutMs);
+}
+
+/**
+ * Per-request options for the OpenAI SDK: no retries, plus an AbortSignal
+ * deadline that also covers streaming response bodies (the SDK's numeric
+ * timeout only covers headers for streams).
+ */
+export function buildRequestOptions(timeoutMs?: number): NexusRequestOptions {
+  const options: NexusRequestOptions = { maxRetries: 0 };
+  if (
+    typeof timeoutMs === "number" &&
+    Number.isFinite(timeoutMs) &&
+    timeoutMs > 0
+  ) {
+    options.timeout = timeoutMs;
+    options.signal = timeoutSignal(timeoutMs);
+  }
+  return options;
+}
+
+// ---------------------------------------------------------------------------
+// Error descriptions (secret-free)
+// ---------------------------------------------------------------------------
+
+function getHttpStatus(error: unknown): number | null {
+  if (!error || typeof error !== "object") return null;
+  const e = error as { status?: unknown; response?: { status?: unknown } };
+  if (typeof e.status === "number") return e.status;
+  if (typeof e.response?.status === "number") return e.response.status;
+  return null;
+}
+
+function getErrorClassName(error: unknown): string {
+  if (error && typeof error === "object") {
+    const ctor = (error as { constructor?: { name?: unknown } }).constructor;
+    if (
+      ctor &&
+      typeof ctor.name === "string" &&
+      ctor.name &&
+      ctor.name !== "Object"
+    ) {
+      return ctor.name;
+    }
+    const name = (error as { name?: unknown }).name;
+    if (typeof name === "string" && name) return name;
+  }
+  return "Error";
+}
+
+function getProviderMessage(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (!error || typeof error !== "object") return "";
+  const e = error as { error?: unknown; message?: unknown };
+  const nested = e.error;
+  if (typeof nested === "string" && nested.trim()) return nested;
+  if (nested && typeof nested === "object") {
+    const m = (nested as { message?: unknown }).message;
+    if (typeof m === "string" && m.trim()) return m;
+  }
+  if (typeof e.message === "string" && e.message.trim()) return e.message;
+  return "";
+}
+
+function sanitizeMessage(message: string, secret?: string | null): string {
+  let out = message;
+  const key = secret?.trim();
+  if (key) out = out.split(key).join("[redacted]");
+  out = out.replace(/Bearer\s+[^\s"']+/gi, "Bearer [redacted]");
+  out = out.replace(
+    /\b(api[_-]?key|authorization)\b\s*[:=]\s*[^\s,;"']+/gi,
+    "$1: [redacted]",
+  );
+  out = out
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return out.slice(0, 200);
+}
+
+/**
+ * Describe a failed Nexus call without leaking secrets or request headers:
+ * error class name, HTTP status if any, and the provider's error message
+ * (redacted and truncated to 200 chars).
+ */
+export function describeNexusError(
+  error: unknown,
+  secret?: string | null,
+): string {
+  const name = getErrorClassName(error);
+  const status = getHttpStatus(error);
+  let message = getProviderMessage(error);
+  if (status !== null && message.startsWith(`${status} `)) {
+    message = message.slice(String(status).length + 1);
+  }
+  message = sanitizeMessage(message, secret);
+  const head = status !== null ? `${name} ${status}` : name;
+  return message ? `${head}: ${message}` : head;
+}
+
+// ---------------------------------------------------------------------------
+// Turn recording
+// ---------------------------------------------------------------------------
+
+function estimateTokens(text: string): number {
+  if (!text) return 0;
+  return Math.max(1, Math.ceil(text.length / 4));
+}
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+/** Best-effort turn recording: never let logging break the model call. */
+async function recordTurn(
+  options: ChatOptions,
+  fields: TurnRecordFields,
+): Promise<void> {
+  try {
+    await getDb().from("turns").insert({
+      room_id: options.roomId,
+      version_n: options.versionN ?? null,
+      feature_id: options.featureId ?? null,
+      kind: options.kind,
+      model: fields.model,
+      latency_ms: fields.latencyMs,
+      output_tokens: fields.outputTokens,
+      tps: fields.tps,
+      ok: fields.ok,
+      error: fields.error,
+    });
+  } catch (error) {
+    console.error("Could not record turn:", error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Chat
+// ---------------------------------------------------------------------------
+
+/**
+ * One Nexus Auto call with full turn telemetry, using the supplied client.
+ * Measures latency, first-token time, output tokens (from usage, or
+ * characters/4 if missing) and tokens/sec, and records a turn row with the
+ * served model name (or a secret-free error description on failure).
+ */
+export async function chatWithClient(
+  nexus: NexusClient,
+  options: ChatOptions,
+  record: (fields: TurnRecordFields) => Promise<void> | void = () => {},
+): Promise<ChatResult> {
   const started = performance.now();
 
   try {
+    const params = buildChatParams(options);
+    const requestOptions = buildRequestOptions(options.timeoutMs);
+
     if (options.stream) {
-      const stream = await nexus.chat.completions.create(
-        {
-          model: NEXUS_MODEL,
-          messages: toParams(options.messages),
-          max_tokens: options.maxTokens,
-          stream: true,
-          stream_options: { include_usage: true },
-        },
-        { timeout: options.timeoutMs, maxRetries: 0 },
-      );
+      const stream = (await nexus.chat.completions.create(
+        params,
+        requestOptions,
+      )) as AsyncIterable<NexusStreamChunk>;
 
       let text = "";
       let model = "";
@@ -147,7 +344,7 @@ export async function chat(options: ChatOptions): Promise<ChatResult> {
 
       for await (const chunk of stream) {
         if (!model && chunk.model) model = chunk.model;
-        const delta = chunk.choices[0]?.delta?.content ?? "";
+        const delta = chunk.choices?.[0]?.delta?.content ?? "";
         if (delta) {
           const now = performance.now();
           if (!firstTokenMs) firstTokenMs = now - started;
@@ -179,27 +376,24 @@ export async function chat(options: ChatOptions): Promise<ChatResult> {
         tps,
         streamed: true,
       };
-      await recordTurn(options, {
+      await record({
         model: result.model,
         latencyMs,
         outputTokens,
         tps,
         ok: true,
+        error: null,
       });
       return result;
     }
 
-    const response = await nexus.chat.completions.create(
-      {
-        model: NEXUS_MODEL,
-        messages: toParams(options.messages),
-        max_tokens: options.maxTokens,
-      },
-      { timeout: options.timeoutMs, maxRetries: 0 },
-    );
+    const response = (await nexus.chat.completions.create(
+      params,
+      requestOptions,
+    )) as NexusCompletion;
 
     const latencyMs = Math.round(performance.now() - started);
-    const text = response.choices[0]?.message?.content ?? "";
+    const text = response.choices?.[0]?.message?.content ?? "";
     const model = response.model || NEXUS_MODEL;
     const outputTokens =
       response.usage?.completion_tokens ?? estimateTokens(text);
@@ -215,24 +409,105 @@ export async function chat(options: ChatOptions): Promise<ChatResult> {
       tps,
       streamed: false,
     };
-    await recordTurn(options, {
+    await record({
       model,
       latencyMs,
       outputTokens,
       tps,
       ok: true,
+      error: null,
     });
     return result;
   } catch (error) {
     if (error instanceof NexusConfigError) throw error;
     const latencyMs = Math.round(performance.now() - started);
-    await recordTurn(options, {
+    await record({
       model: null,
       latencyMs,
       outputTokens: 0,
       tps: 0,
       ok: false,
+      error: describeNexusError(error, process.env.FIREWORKS_API_KEY),
     });
     throw error;
   }
+}
+
+/** One Nexus Auto call with turn telemetry, using the shared client. */
+export async function chat(options: ChatOptions): Promise<ChatResult> {
+  const nexus = getNexus(); // throws NexusConfigError before any call
+  return chatWithClient(
+    nexus as unknown as NexusClient,
+    options,
+    (fields) => recordTurn(options, fields),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Health ping
+// ---------------------------------------------------------------------------
+
+export type NexusPingResult = {
+  ok: boolean;
+  status: number | null;
+  model: string | null;
+  latency_ms: number;
+  error: string | null;
+};
+
+/** Tiny Nexus Auto call for GET /api/health?ping=1 (max 5 tokens, 15 s). */
+export async function pingWithClient(
+  nexus: NexusClient,
+  timeoutMs: number = PING_TIMEOUT_MS,
+  secret: string | null | undefined = process.env.FIREWORKS_API_KEY,
+): Promise<NexusPingResult> {
+  const started = performance.now();
+  try {
+    const response = (await nexus.chat.completions.create(
+      {
+        model: NEXUS_MODEL,
+        messages: [{ role: "user", content: "ping" }],
+        max_tokens: PING_MAX_TOKENS,
+      },
+      buildRequestOptions(timeoutMs),
+    )) as NexusCompletion;
+    return {
+      ok: true,
+      status: 200,
+      model: response.model ?? null,
+      latency_ms: Math.round(performance.now() - started),
+      error: null,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      status: getHttpStatus(error),
+      model: null,
+      latency_ms: Math.round(performance.now() - started),
+      error: describeNexusError(error, secret),
+    };
+  }
+}
+
+/** Health ping using the shared Nexus Auto client. Never throws. */
+export async function pingNexus(
+  timeoutMs: number = PING_TIMEOUT_MS,
+): Promise<NexusPingResult> {
+  let nexus: OpenAI;
+  try {
+    nexus = getNexus();
+  } catch (error) {
+    return {
+      ok: false,
+      status: null,
+      model: null,
+      latency_ms: 0,
+      error: describeNexusError(error, null),
+    };
+  }
+  return pingWithClient(
+    nexus as unknown as NexusClient,
+    timeoutMs,
+    process.env.FIREWORKS_API_KEY,
+  );
 }
