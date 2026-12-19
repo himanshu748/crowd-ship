@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { jsonError, withApiErrors } from "@/lib/api";
 import { checkHtml } from "@/lib/checks";
 import { getDb } from "@/lib/db";
 import { requireHost } from "@/lib/host-auth";
@@ -14,35 +14,38 @@ import {
   REPAIR_MAX_TOKENS,
   REPAIR_TIMEOUT_MS,
 } from "@/lib/prompts";
-import { normalizeRoomCode } from "@/lib/roomcode";
 import {
   failureReason,
   nextVersionN,
   recordShipFailure,
   sseStream,
 } from "@/lib/ship";
+import {
+  acquireShipLock,
+  type ShipLockDb,
+} from "@/lib/ship-state";
+import { parseRoomCode } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 type FeatureRow = { id: string; title: string; raw_text: string };
 
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ code: string }> },
-) {
+export const POST = withApiErrors(
+  async (
+    request: Request,
+    { params }: { params: Promise<{ code: string }> },
+  ) => {
   const { code: rawCode } = await params;
-  const code = normalizeRoomCode(rawCode);
+  const code = parseRoomCode(rawCode);
+  if (!code) return jsonError("Invalid room code", 400);
 
   const auth = await requireHost(request, code);
   if (auth.error) return auth.error;
   const room = auth.room;
 
   if (!process.env.FIREWORKS_API_KEY) {
-    return NextResponse.json(
-      { error: new NexusConfigError().message },
-      { status: 503 },
-    );
+    return jsonError(new NexusConfigError().message, 503);
   }
 
   const db = getDb();
@@ -55,13 +58,10 @@ export async function POST(
     .eq("status", "shipping")
     .limit(1);
   if (shippingError) {
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
+    return jsonError("Database error", 500);
   }
   if ((shipping ?? []).length > 0) {
-    return NextResponse.json(
-      { error: "A ship is already in progress" },
-      { status: 409 },
-    );
+    return jsonError("A ship is already in progress", 409);
   }
 
   // Pick the top queued feature: most votes, ties broken by oldest.
@@ -75,36 +75,28 @@ export async function POST(
     .limit(1)
     .maybeSingle();
   if (topError) {
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
+    return jsonError("Database error", 500);
   }
   if (!topData) {
-    return NextResponse.json(
-      { error: "No queued feature to ship" },
-      { status: 409 },
-    );
+    return jsonError("No queued feature to ship", 409);
   }
   const top = topData as FeatureRow;
 
-  // Lock: only move queued -> shipping. If another request already took it or
-  // another feature is shipping, bail out.
-  const { data: lockedData, error: lockError } = await db
-    .from("features")
-    .update({ status: "shipping", reason: null })
-    .eq("id", top.id)
-    .eq("room_id", room.id)
-    .eq("status", "queued")
-    .select("id, title, raw_text")
-    .maybeSingle();
-  if (lockError) {
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
+  // Lock: conditional queued -> shipping update, plus the DB partial unique
+  // index (one shipping feature per room) so two Ship presses racing on
+  // different features can never both start a ship.
+  const lock = await acquireShipLock(db as unknown as ShipLockDb, {
+    roomId: room.id,
+    featureId: top.id,
+  });
+  if (!lock.ok) {
+    if (lock.reason === "error") {
+      console.error("Could not acquire ship lock");
+      return jsonError("Database error", 500);
+    }
+    return jsonError("A ship is already in progress", 409);
   }
-  if (!lockedData) {
-    return NextResponse.json(
-      { error: "Could not lock the feature (already shipping?)" },
-      { status: 409 },
-    );
-  }
-  const feature = lockedData as FeatureRow;
+  const feature: FeatureRow = lock.feature;
 
   // Snapshot the live HTML and reserve the next version number.
   let liveHtml: string;
@@ -119,13 +111,14 @@ export async function POST(
     if (liveError) throw liveError;
     liveHtml = (liveData as { html: string } | null)?.html ?? "";
     nextN = await nextVersionN(room.id);
-  } catch {
+  } catch (error) {
+    console.error("Could not snapshot live version:", error);
     await db
       .from("features")
-      .update({ status: "queued" })
+      .update({ status: "queued", shipping_at: null, reason: null })
       .eq("id", feature.id)
       .eq("room_id", room.id);
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
+    return jsonError("Database error", 500);
   }
 
   const spec = { title: feature.title, rawText: feature.raw_text };
@@ -301,4 +294,5 @@ export async function POST(
 
     send({ type: "candidate", n: nextN });
   });
-}
+  },
+);

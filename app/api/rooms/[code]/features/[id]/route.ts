@@ -1,35 +1,42 @@
 import { NextResponse } from "next/server";
+import { jsonError, withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { requireHost } from "@/lib/host-auth";
-import { normalizeRoomCode } from "@/lib/roomcode";
+import { parseFeatureId, parseRoomCode } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 /** Host-only removal: deletes the feature entirely (votes cascade, turns keep). */
-export async function DELETE(
-  request: Request,
-  { params }: { params: Promise<{ code: string; id: string }> },
-) {
-  const { code: rawCode, id: featureId } = await params;
-  const code = normalizeRoomCode(rawCode);
+export const DELETE = withApiErrors(
+  async (
+    request: Request,
+    { params }: { params: Promise<{ code: string; id: string }> },
+  ) => {
+    const { code: rawCode, id: rawId } = await params;
+    const code = parseRoomCode(rawCode);
+    if (!code) return jsonError("Invalid room code", 400);
+    const featureId = parseFeatureId(rawId);
+    if (!featureId) return jsonError("Invalid feature id", 400);
 
-  const db = getDb();
-  const auth = await requireHost(request, code);
-  if (auth.error) return auth.error;
+    const db = getDb();
+    const auth = await requireHost(request, code);
+    if (auth.error) return auth.error;
 
-  const { data, error } = await db
-    .from("features")
-    .delete()
-    .eq("id", featureId)
-    .eq("room_id", auth.room.id)
-    .select("id")
-    .maybeSingle();
-  if (error) {
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
-  }
-  if (!data) {
-    return NextResponse.json({ error: "Feature not found" }, { status: 404 });
-  }
+    const { data, error } = await db
+      .from("features")
+      .delete()
+      .eq("id", featureId)
+      .eq("room_id", auth.room.id)
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      console.error("Could not delete feature:", error.message);
+      return jsonError("Database error", 500);
+    }
+    if (!data) {
+      return jsonError("Feature not found", 404);
+    }
 
-  return NextResponse.json({ ok: true });
-}
+    return NextResponse.json({ ok: true });
+  },
+);

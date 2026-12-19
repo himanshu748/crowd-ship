@@ -25,3 +25,10 @@ After each session, paste the output of `nexus claude usage` and one line on wha
 - Landing, `/host` and `/r/[code]` restyled to match; viewer page sends the presence heartbeat. All pages responsive down to 390px. 11 new unit tests for stage formatting helpers (81 total).
 
 ## P5. Hardening and crowd simulator
+- API review and hardening: every route handler is wrapped so unexpected throws/rejections return clean JSON errors (details logged server-side only); DB errors are generic to clients; added zod validation for room codes, feature ids, version numbers, the reject body and the QR query; all host routes verified to require `x-host-key`; presence heartbeat failures are contained.
+- Double-ship prevention: `supabase/migrations/0003_ship_lock_and_stale.sql` adds a partial unique index on `features(room_id) where status = 'shipping'` plus `features.shipping_at`. `acquireShipLock` moves queued → shipping conditionally and maps a 23505 unique violation (or lost row) to 409.
+- Stale-ship recovery: `GET /api/rooms/[code]/state` resets features stuck in `shipping` for more than 3 minutes (or with no `shipping_at`) back to `queued` before returning the queue.
+- `GET /api/health`: checks DB access, reports `FIREWORKS_API_KEY` presence, and lists missing env var names without ever returning secret values.
+- `scripts/crowd.ts`: simulator for N viewers with `--url`, `--code`, `--viewers`, `--minutes`; documented in README.
+- Tests: added unit tests for crowd argument parsing and request building, the ship lock (concurrent Ship presses against a fake DB enforcing the partial unique index), stale-ship reset boundaries/rooms/errors, and health env checks.
+- P5 findings: this machine has no Supabase or Fireworks keys, so nothing was exercised against live services; verification is `npm run build` + `npm test` plus unit tests for the pure/fake-DB logic. Without keys `/api/health` returns 503 with `missing_env` naming `FIREWORKS_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `NEXT_PUBLIC_APP_URL`. Migration `0003` must be applied to the Supabase project before the live demo for the DB-level lock and stale timestamp to take effect.

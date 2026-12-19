@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { jsonError, withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { generateHostKey, hashHostKey } from "@/lib/hostkey";
 import { generateRoomCode } from "@/lib/roomcode";
@@ -11,18 +12,15 @@ const CreateRoomBody = z.object({
   seed: z.enum(SEED_IDS),
 });
 
-export async function POST(request: Request) {
+export const POST = withApiErrors(async (request: Request) => {
   let parsed;
   try {
     parsed = CreateRoomBody.safeParse(await request.json());
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return jsonError("Invalid JSON body", 400);
   }
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Body must include title (1-80 chars) and a valid seed" },
-      { status: 400 },
-    );
+    return jsonError("Body must include title (1-80 chars) and a valid seed", 400);
   }
 
   const { title, seed } = parsed.data;
@@ -54,18 +52,13 @@ export async function POST(request: Request) {
     }
     // 23505 = unique_violation on code; retry with a new code.
     if (error && error.code !== "23505") {
-      return NextResponse.json(
-        { error: "Could not create room" },
-        { status: 500 },
-      );
+      console.error("Could not create room:", error.message);
+      return jsonError("Could not create room", 500);
     }
   }
 
   if (!roomId) {
-    return NextResponse.json(
-      { error: "Could not allocate a room code" },
-      { status: 500 },
-    );
+    return jsonError("Could not allocate a room code", 500);
   }
 
   const { error: versionError } = await db.from("versions").insert({
@@ -77,12 +70,10 @@ export async function POST(request: Request) {
   });
 
   if (versionError) {
+    console.error("Could not create seed version:", versionError.message);
     await db.from("rooms").delete().eq("id", roomId);
-    return NextResponse.json(
-      { error: "Could not create seed version" },
-      { status: 500 },
-    );
+    return jsonError("Could not create seed version", 500);
   }
 
   return NextResponse.json({ code, hostKey }, { status: 201 });
-}
+});

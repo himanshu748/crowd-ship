@@ -104,7 +104,7 @@ export async function recordShipFailure(input: {
   }
   const { error: featureError } = await db
     .from("features")
-    .update({ status: "failed", reason: input.reason })
+    .update({ status: "failed", reason: input.reason, shipping_at: null })
     .eq("id", input.featureId)
     .eq("room_id", input.roomId);
   if (featureError) {

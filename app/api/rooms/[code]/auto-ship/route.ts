@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { jsonError, withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { requireHost } from "@/lib/host-auth";
-import { normalizeRoomCode } from "@/lib/roomcode";
+import { parseRoomCode } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -11,37 +12,38 @@ const AutoShipBodySchema = z.object({
 });
 
 /** Host-only: toggle auto-ship for the room (stored on rooms.auto_ship). */
-export async function PATCH(
-  request: Request,
-  { params }: { params: Promise<{ code: string }> },
-) {
-  const { code: rawCode } = await params;
-  const code = normalizeRoomCode(rawCode);
+export const PATCH = withApiErrors(
+  async (
+    request: Request,
+    { params }: { params: Promise<{ code: string }> },
+  ) => {
+    const { code: rawCode } = await params;
+    const code = parseRoomCode(rawCode);
+    if (!code) return jsonError("Invalid room code", 400);
 
-  const auth = await requireHost(request, code);
-  if (auth.error) return auth.error;
-  const room = auth.room;
+    const auth = await requireHost(request, code);
+    if (auth.error) return auth.error;
+    const room = auth.room;
 
-  let parsed;
-  try {
-    parsed = AutoShipBodySchema.safeParse(await request.json());
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Body must include enabled (boolean)" },
-      { status: 400 },
-    );
-  }
+    let parsed;
+    try {
+      parsed = AutoShipBodySchema.safeParse(await request.json());
+    } catch {
+      return jsonError("Invalid JSON body", 400);
+    }
+    if (!parsed.success) {
+      return jsonError("Body must include enabled (boolean)", 400);
+    }
 
-  const { error } = await getDb()
-    .from("rooms")
-    .update({ auto_ship: parsed.data.enabled })
-    .eq("id", room.id);
-  if (error) {
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
-  }
+    const { error } = await getDb()
+      .from("rooms")
+      .update({ auto_ship: parsed.data.enabled })
+      .eq("id", room.id);
+    if (error) {
+      console.error("Could not update auto-ship:", error.message);
+      return jsonError("Database error", 500);
+    }
 
-  return NextResponse.json({ auto_ship: parsed.data.enabled });
-}
+    return NextResponse.json({ auto_ship: parsed.data.enabled });
+  },
+);

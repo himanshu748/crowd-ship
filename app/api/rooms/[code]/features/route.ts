@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
+import { jsonError, withApiErrors } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { runGate } from "@/lib/gate";
 import { NexusConfigError } from "@/lib/nexus";
-import { normalizeRoomCode } from "@/lib/roomcode";
 import { SEEDS } from "@/lib/seed-meta";
 import {
   fallbackTitle,
   MAX_SUGGESTION_CHARS,
   NewFeatureBodySchema,
 } from "@/lib/suggestions";
+import { parseRoomCode } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 // The gate can retry once, so worst case is two 15 s model calls.
@@ -32,25 +33,25 @@ type FeatureRow = {
   created_at: string;
 };
 
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ code: string }> },
-) {
+export const POST = withApiErrors(
+  async (
+    request: Request,
+    { params }: { params: Promise<{ code: string }> },
+  ) => {
   const { code: rawCode } = await params;
-  const code = normalizeRoomCode(rawCode);
+  const code = parseRoomCode(rawCode);
+  if (!code) return jsonError("Invalid room code", 400);
 
   let parsed;
   try {
     parsed = NewFeatureBodySchema.safeParse(await request.json());
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return jsonError("Invalid JSON body", 400);
   }
   if (!parsed.success) {
-    return NextResponse.json(
-      {
-        error: `Suggestion must be 1-${MAX_SUGGESTION_CHARS} characters (after cleaning), with a voterId`,
-      },
-      { status: 400 },
+    return jsonError(
+      `Suggestion must be 1-${MAX_SUGGESTION_CHARS} characters (after cleaning), with a voterId`,
+      400,
     );
   }
   const { text, author, voterId } = parsed.data;
@@ -63,10 +64,10 @@ export async function POST(
     .eq("code", code)
     .maybeSingle();
   if (roomError) {
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
+    return jsonError("Database error", 500);
   }
   if (!roomData) {
-    return NextResponse.json({ error: "Room not found" }, { status: 404 });
+    return jsonError("Room not found", 404);
   }
   const room = roomData as { id: string; title: string; seed: string };
 
@@ -78,13 +79,10 @@ export async function POST(
     .eq("voter_id", voterId)
     .gte("created_at", cutoff);
   if (countError) {
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
+    return jsonError("Database error", 500);
   }
   if ((count ?? 0) >= RATE_LIMIT) {
-    return NextResponse.json(
-      { error: "That's 3 ideas in 5 minutes — give the crowd a chance!" },
-      { status: 429 },
-    );
+    return jsonError("That's 3 ideas in 5 minutes — give the crowd a chance!", 429);
   }
 
   // Insert as pending while the gate runs.
@@ -102,10 +100,7 @@ export async function POST(
     .select(FEATURE_COLUMNS)
     .single();
   if (insertError || !featureData) {
-    return NextResponse.json(
-      { error: "Could not save the suggestion" },
-      { status: 500 },
-    );
+    return jsonError("Could not save the suggestion", 500);
   }
   const feature = featureData as FeatureRow;
 
@@ -119,7 +114,7 @@ export async function POST(
     .order("created_at", { ascending: true })
     .limit(30);
   if (queuedError) {
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
+    return jsonError("Database error", 500);
   }
   const queued = (queuedData ?? []) as { id: string; title: string }[];
 
@@ -150,7 +145,8 @@ export async function POST(
         { status: 503 },
       );
     }
-    throw error;
+    console.error("Gate failed unexpectedly:", error);
+    return jsonError("Gate failed", 500);
   }
 
   if (outcome.verdict === "pending") {
@@ -176,7 +172,7 @@ export async function POST(
         p_voter: voterId,
       });
       if (voteError) {
-        return NextResponse.json({ error: "Database error" }, { status: 500 });
+        return jsonError("Database error", 500);
       }
       const { data: updated, error: updateError } = await db
         .from("features")
@@ -189,7 +185,7 @@ export async function POST(
         .select(FEATURE_COLUMNS)
         .single();
       if (updateError || !updated) {
-        return NextResponse.json({ error: "Database error" }, { status: 500 });
+        return jsonError("Database error", 500);
       }
       return NextResponse.json({ feature: updated }, { status: 201 });
     }
@@ -209,7 +205,8 @@ export async function POST(
     .select(FEATURE_COLUMNS)
     .single();
   if (updateError || !updated) {
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
+    return jsonError("Database error", 500);
   }
   return NextResponse.json({ feature: updated }, { status: 201 });
-}
+  },
+);

@@ -38,6 +38,25 @@ npm run dev
 
 Apply `supabase/migrations/*.sql` to your Supabase project first.
 
+Check the server setup at [`/api/health`](http://localhost:3000/api/health): it reports whether the DB is reachable, whether `FIREWORKS_API_KEY` is configured, and the names of any missing env vars (never the values).
+
+## Crowd simulator
+
+`scripts/crowd.ts` simulates a crowd of viewers against a running room: each viewer suggests a few fun feature ideas from a built-in list, then upvotes other viewers' ideas with random delays. Use it to fill a demo room or stress-test voting and the gate.
+
+```bash
+npx tsx scripts/crowd.ts --code ABCDE --viewers 10 --minutes 2
+```
+
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `--url` | `http://localhost:3000` | Base URL of the running app |
+| `--code` | (required) | 5-letter room code to join |
+| `--viewers` | `8` | Number of simulated viewers (1-200) |
+| `--minutes` | `2` | How long to keep submitting and voting (max 120) |
+
+The simulator respects the app's viewer limits (each viewer sends at most 3 suggestions per run, matching the 3-per-5-minutes rate limit) and stops cleanly on Ctrl+C. It needs a room created through `/host` and a configured `FIREWORKS_API_KEY` so suggestions can pass the gate.
+
 ## Docs
 
 - [Spec and architecture](docs/SPEC.md)
